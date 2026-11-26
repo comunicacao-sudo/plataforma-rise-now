@@ -88,6 +88,8 @@ type RecordedPlayerProps = {
   onDuration?: ((seconds: number) => void) | undefined;
   onPause?: ((seconds: number) => void) | undefined;
   onController: (controller: PlayerController) => void;
+  /** Pede um novo endereço do vídeo (o link anterior pode ter vencido). */
+  onRetry?: (() => void) | undefined;
 };
 function DrivePlayer(props: RecordedPlayerProps) {
   const load = useServerFn(getProtectedDrivePlayback);
@@ -124,6 +126,7 @@ export function RecordedPlayer({
   onDuration,
   onPause,
   onController,
+  onRetry,
 }: RecordedPlayerProps) {
   const video = useRef<HTMLVideoElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -223,7 +226,14 @@ export function RecordedPlayer({
       <div className="recorded-player__empty" role="status">
         <VideoOff size={30} />
         <p>Não foi possível reproduzir o vídeo. Verifique a conexão e tente novamente.</p>
-        <button className="button button--glass" type="button" onClick={() => setFailedUrl(null)}>
+        <button
+          className="button button--glass"
+          type="button"
+          onClick={() => {
+            setFailedUrl(null);
+            onRetry?.();
+          }}
+        >
           Tentar novamente
         </button>
       </div>

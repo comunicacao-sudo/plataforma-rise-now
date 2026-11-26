@@ -112,7 +112,9 @@ test("backend serves only the assigned or current published journey with scoped 
   assert.match(source, /\.eq\("active", true\)/);
   assert.match(source, /s\.access_scope === "cohort" && s\.cohort_id === enrollment\.cohort_id/);
   assert.match(source, /s\.access_scope === "mentee" && s\.mentee_id === userId/);
-  assert.match(source, /item\.availability === "coming_soon"/);
+  // A regra de "em breve" e do conteúdo selecionado vive em _shared/content-access.ts
+  // (testada em content-access.test.ts); aqui basta garantir que o backend a usa.
+  assert.match(source, /contentRequestAllowed\(item, contentId\)/);
 });
 
 test("cover uploads use immutable unique paths instead of overwriting cached URLs", () => {

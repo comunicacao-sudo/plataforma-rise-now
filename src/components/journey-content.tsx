@@ -61,6 +61,9 @@ type JourneyMarker = {
   created_at: string;
 };
 
+/** Intervalo entre salvamentos de progresso durante a reprodução (pausa e saída salvam na hora). */
+const PROGRESS_SAVE_INTERVAL_SECONDS = 30;
+
 function isVideo(item: JourneyContentItem) {
   return (
     item.resourceType === "r2" ||
@@ -654,6 +657,10 @@ export function JourneyContentLessonPage({
     queryKey: ["journey-content", stepKey, contentId],
     queryFn: () => load({ data: { stepKey, ...(contentId ? { contentId } : {}) } }),
     ...liveJourneyQueryOptions,
+    // Durante a aula não há consulta periódica: cada atualização recalcula a
+    // biblioteca no servidor e, numa rede instável, competia com o vídeo.
+    // A aula é atualizada ao concluir, ao voltar para a aba e ao reconectar.
+    refetchInterval: false,
     structuralSharing: (before, after) => {
       type Result = Awaited<ReturnType<typeof getJourneyContent>>;
       const old = before as Result | undefined;
@@ -688,8 +695,12 @@ export function JourneyContentLessonPage({
   const [reflectionAnswer, setReflectionAnswer] = useState("");
   const [reflectionSaved, setReflectionSaved] = useState(false);
   const notebookAppend = useRef<((block: string) => boolean) | null>(null);
+  // O tempo exato fica no ref (atualizado pelo player); o estado da tela vai a 1x/s.
   const playbackState = useRef({ seconds: 0, duration: null as number | null });
-  playbackState.current = { seconds: currentTime, duration };
+  playbackState.current.duration = duration;
+  const lastUiTime = useRef(0);
+  // Cada tentativa pede um novo link do vídeo (o anterior pode ter vencido).
+  const [r2Attempt, setR2Attempt] = useState(0);
 
   useEffect(() => {
     if (!item?.videoContentId) return;
@@ -757,6 +768,8 @@ export function JourneyContentLessonPage({
     setReflectionAnswer("");
     setReflectionSaved(false);
     lastSaved.current = 0;
+    lastUiTime.current = 0;
+    playbackState.current.seconds = 0;
   }, [stepKey, item?.videoContentId, item?.videoRevision, item?.selectedContentId]);
 
   const r2Identity = item?.resourceType === "r2" ? (item.videoContentId ?? item.stepKey) : null;
@@ -782,7 +795,7 @@ export function JourneyContentLessonPage({
     return () => {
       cancelled = true;
     };
-  }, [r2Identity, r2Revision]);
+  }, [r2Identity, r2Revision, r2Attempt]);
 
   async function persistProgress(seconds: number, ended = false) {
     if (!item) return;
@@ -882,12 +895,25 @@ export function JourneyContentLessonPage({
 
   if (query.isLoading)
     return <main className="inner-page journey-content-state">Carregando conteúdo…</main>;
-  if (query.isError || !item)
+  // Só troca a aula pela tela de erro quando não há nada carregado. Se uma
+  // atualização de fundo falhar (rede instável), a aula e o player continuam.
+  if (!item)
     return (
       <main className="inner-page journey-content-state">
         <LockKeyhole size={34} />
-        <h1>Conteúdo indisponível</h1>
-        <p>Este conteúdo não pertence à sua turma ou ainda não foi liberado.</p>
+        <h1>Não foi possível abrir este conteúdo</h1>
+        <p>
+          Verifique sua conexão e tente novamente. Se continuar, este conteúdo pode ainda não ter
+          sido liberado para você.
+        </p>
+        <button
+          type="button"
+          className="button button--primary"
+          onClick={() => void query.refetch()}
+          disabled={query.isFetching}
+        >
+          {query.isFetching ? "Tentando…" : "Tentar novamente"}
+        </button>
         <button type="button" onClick={onBack}>
           Voltar para Minha jornada
         </button>
@@ -1067,9 +1093,17 @@ export function JourneyContentLessonPage({
                         : (study.data?.currentSeconds ?? item.currentSeconds)
                     }
                     onEnded={(seconds) => handleEnded(seconds ?? currentTime)}
+                    onRetry={
+                      item.resourceType === "r2" ? () => setR2Attempt((n) => n + 1) : undefined
+                    }
                     onTime={(seconds) => {
-                      setCurrentTime(seconds);
-                      if (seconds - lastSaved.current >= 10) {
+                      playbackState.current.seconds = seconds;
+                      // A tela só precisa do tempo 1x por segundo; o vídeo dispara ~4x.
+                      if (Math.abs(seconds - lastUiTime.current) >= 1) {
+                        lastUiTime.current = seconds;
+                        setCurrentTime(seconds);
+                      }
+                      if (seconds - lastSaved.current >= PROGRESS_SAVE_INTERVAL_SECONDS) {
                         lastSaved.current = seconds;
                         void persistProgress(seconds);
                       }

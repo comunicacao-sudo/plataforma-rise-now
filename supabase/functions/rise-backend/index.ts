@@ -23,6 +23,7 @@ import { protectedOperations } from "../_shared/protected-operations.ts";
 import { proofHash } from "../_shared/protected-resources.ts";
 import { authorizedDriveAccess, googleDriveScope, hasDriveScope } from "../_shared/google-drive.ts";
 import { computeBookingSlots } from "../_shared/booking-slots.ts";
+import { contentRequestAllowed } from "../_shared/content-access.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.117.2";
 import {
   AI_ASSESSMENT_OUTPUT_JSON_SCHEMA,
@@ -1588,12 +1589,7 @@ async function recentNotebookEntries(enrollmentId: string, userId: string, items
 async function requireContent(c: Context, stepKey: string, contentId?: string) {
   const library = await loadLibrary(c, true, { stepKey, contentId });
   const item = library?.items.find((x: any) => x.stepKey === stepKey);
-  if (
-    !library ||
-    !item ||
-    item.availability === "coming_soon" ||
-    (contentId && item.videoContentId !== contentId)
-  )
+  if (!library || !contentRequestAllowed(item, contentId))
     throw new Error("Você não tem permissão para acessar este conteúdo.");
   return { library, item };
 }
