@@ -21,7 +21,7 @@ import {
   Plus,
   VideoOff,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { RecordedPlayer, type PlayerController } from "@/components/recorded-lessons";
 import { userErrorMessage } from "@/lib/user-error";
@@ -524,15 +524,18 @@ function JourneyNotebook({
     setReady(true);
   }, [query.data, ready, draftKey]);
 
-  function updateText(value: string) {
-    latest.current = value;
-    try {
-      sessionStorage.setItem(draftKey, value);
-    } catch {
-      /* o salvamento no servidor continua */
-    }
-    setText(value);
-  }
+  const updateText = useCallback(
+    (value: string) => {
+      latest.current = value;
+      try {
+        sessionStorage.setItem(draftKey, value);
+      } catch {
+        /* o salvamento no servidor continua */
+      }
+      setText(value);
+    },
+    [draftKey],
+  );
 
   useEffect(() => {
     if (!appendRef) return;
@@ -547,7 +550,7 @@ function JourneyNotebook({
     return () => {
       appendRef.current = null;
     };
-  }, [appendRef, ready]);
+  }, [appendRef, ready, updateText]);
 
   useEffect(() => {
     if (!ready || text === lastSaved.current) return;
