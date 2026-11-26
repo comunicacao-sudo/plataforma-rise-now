@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { AssessmentPdfButton } from "@/components/assessment-print";
 import {
   ASSESSMENT_QUESTIONS,
   FREQUENCY_OPTIONS,
@@ -1527,19 +1528,30 @@ export function AssessmentMentorContent({
           </button>
         </div>
       ) : query.data?.latest?.calculated_result ? (
-        <AssessmentReport
-          result={query.data.latest.calculated_result as PublicResult}
-          full
-          mentor
-          enrollmentId={enrollmentId}
-          attempt={query.data.latest}
-          attempts={query.data.attempts ?? []}
-          plans={query.data.plans ?? []}
-          aiAnalysis={query.data.aiAnalysis ?? null}
-          activeTab={activeTab}
-          hideTabs={hideTabs}
-          onChanged={() => void query.refetch()}
-        />
+        <>
+          <div className="assessment-pdf-bar">
+            <AssessmentPdfButton
+              name={name}
+              result={query.data.latest.calculated_result as PublicResult}
+              attempt={query.data.latest}
+              aiAnalysis={query.data.aiAnalysis ?? null}
+              plans={query.data.plans ?? []}
+            />
+          </div>
+          <AssessmentReport
+            result={query.data.latest.calculated_result as PublicResult}
+            full
+            mentor
+            enrollmentId={enrollmentId}
+            attempt={query.data.latest}
+            attempts={query.data.attempts ?? []}
+            plans={query.data.plans ?? []}
+            aiAnalysis={query.data.aiAnalysis ?? null}
+            activeTab={activeTab}
+            hideTabs={hideTabs}
+            onChanged={() => void query.refetch()}
+          />
+        </>
       ) : (
         <div className="assessment-empty">
           <BrainCircuit size={34} />
