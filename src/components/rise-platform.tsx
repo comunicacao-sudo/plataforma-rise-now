@@ -46,6 +46,12 @@ import {
   type TrailLesson,
 } from "@/components/rise-trail";
 import { supabase } from "@/integrations/supabase/client";
+import { listMyBookings } from "@/lib/google.functions";
+import {
+  BOOKED_ONE_TO_ONE_LABEL,
+  needsBookingLookup,
+  withBookedOneToOne,
+} from "@/lib/next-step-booking";
 import {
   GoogleCalendarCard,
   MenteeMeetings,
@@ -772,11 +778,24 @@ function HomeView({
   const revisit = trail.phases
     .flatMap((p) => p.lessons)
     .filter((l) => l.completed && l.kind === "aula");
+  const loadBookings = useServerFn(listMyBookings);
+  const bookingsQuery = useQuery({
+    queryKey: ["my-bookings"],
+    queryFn: () => loadBookings(),
+    enabled: needsBookingLookup(nextStepQuery.data),
+    staleTime: 60_000,
+  });
   const highlightedStep = nextStepQuery.isError
     ? ({ state: "error" } satisfies NextJourneyStep)
-    : (nextStepQuery.data ?? ({ state: "no_enrollment" } satisfies NextJourneyStep));
+    : nextStepQuery.data
+      ? withBookedOneToOne(nextStepQuery.data, bookingsQuery.data?.bookings)
+      : ({ state: "no_enrollment" } satisfies NextJourneyStep);
 
   async function openHighlightedStep() {
+    if (highlightedStep.actionLabel === BOOKED_ONE_TO_ONE_LABEL) {
+      onView("agenda");
+      return;
+    }
     if (highlightedStep.resourceType === "legacy_lesson" && highlightedStep.resourceId) {
       const lesson = trail.phases
         .flatMap((item) => item.lessons)
