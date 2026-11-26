@@ -25,6 +25,7 @@ import { authorizedDriveAccess, googleDriveScope, hasDriveScope } from "../_shar
 import { computeBookingSlots } from "../_shared/booking-slots.ts";
 import { contentRequestAllowed } from "../_shared/content-access.ts";
 import { journeyProgressByEnrollment } from "../_shared/journey-progress.ts";
+import { publicErrorMessage, withAllowedOrigin } from "../_shared/http-guard.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.117.2";
 import {
   AI_ASSESSMENT_OUTPUT_JSON_SCHEMA,
@@ -4999,7 +5000,11 @@ const groups = {
   profile: new Set(["getMentorDirectory"]),
 };
 
-Deno.serve(async (request: Request) => {
+Deno.serve(async (request: Request) =>
+  withAllowedOrigin(await handleRequest(request), request.headers.get("Origin")),
+);
+
+async function handleRequest(request: Request): Promise<Response> {
   if (request.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (request.method !== "POST") return fail("Método não permitido.", 405);
   try {
@@ -5037,8 +5042,8 @@ Deno.serve(async (request: Request) => {
     console.error(error);
     const message = error instanceof Error ? error.message : "Falha interna.";
     return fail(
-      message,
+      publicErrorMessage(message),
       /autentic|sessão/i.test(message) ? 401 : /acesso restrito/i.test(message) ? 403 : 400,
     );
   }
-});
+}
