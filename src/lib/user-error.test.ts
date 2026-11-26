@@ -84,3 +84,15 @@ test("reserva de 1:1 pede confirmação e cancelamento não usa a caixa do naveg
     /window\.confirm/,
   );
 });
+
+test("entregas: aviso da mentorada abre a jornada e a equipe tem o menu Entregas (2.3)", () => {
+  const source = readFileSync("src/components/rise-platform.tsx", "utf8");
+  assert.match(source, /link === "entregas"\s*\?\s*\(scrollToDeliverables\(\), "jornada"\)/);
+  assert.match(source, /<JourneyDeliverablesSection trail=\{trail\} \/>/);
+  assert.match(source, /\{ label: "Entregas", view: "entregas" \}/);
+  const staffViews = source.slice(
+    source.indexOf("const staffViews"),
+    source.indexOf("];", source.indexOf("const staffViews")),
+  );
+  assert.match(staffViews, /"entregas"/);
+});

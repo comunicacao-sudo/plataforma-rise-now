@@ -804,8 +804,13 @@ export function TrailDeliverables({ trail }: { trail: Trail }) {
             <div className={`delivery-status delivery-status--${item.status}`}>
               {statusLabels[item.status]}
             </div>
+            {item.feedback ? (
+              <p className="deliverable-card__feedback">
+                <strong>Retorno da sua mentora disponível.</strong> Abra a entrega para ler.
+              </p>
+            ) : null}
             <button type="button" onClick={() => setOpen(item)}>
-              Abrir entrega <ChevronRight size={17} />
+              {item.feedback ? "Ver retorno" : "Abrir entrega"} <ChevronRight size={17} />
             </button>
           </article>
         ))}

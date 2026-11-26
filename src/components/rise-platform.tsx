@@ -152,6 +152,7 @@ const staffViews: View[] = [
   "gestao-jornada",
   "conteudos",
   "agenda",
+  "entregas",
   "alunas",
   "turmas-acessos",
   "whatsapp",
@@ -523,6 +524,7 @@ function Header({
           { label: "Conteúdos", view: "conteudos" },
           { label: "Agenda", view: "agenda" },
           { label: "Participantes", view: "alunas" },
+          { label: "Entregas", view: "entregas" },
           { label: "Turmas e acessos", view: "turmas-acessos" },
           { label: "WhatsApp", view: "whatsapp" },
         ];
@@ -537,6 +539,7 @@ function Header({
         type="button"
         onClick={() => setMenuOpen(!menuOpen)}
         aria-label="Menu"
+        aria-expanded={menuOpen}
       >
         <Menu size={22} />
       </button>
@@ -566,7 +569,9 @@ function Header({
               (role === "mentee"
                 ? link.startsWith("lesson:")
                   ? "jornada"
-                  : link
+                  : link === "entregas"
+                    ? (scrollToDeliverables(), "jornada")
+                    : link
                 : ["agenda", "entregas"].includes(link)
                   ? link
                   : "painel") as View,
@@ -896,6 +901,37 @@ function PageIntro({ eyebrow, title, copy }: { eyebrow: string; title: string; c
   );
 }
 
+/** Onda 2.3: entregas e retorno da mentora ficam dentro de Minha jornada. */
+function scrollToDeliverables() {
+  window.setTimeout(() => {
+    document
+      .getElementById("minhas-entregas")
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, 450);
+}
+
+function JourneyDeliverablesSection({ trail }: { trail: Trail }) {
+  const items = trail.phases.map((p) => p.deliverable).filter(Boolean);
+  if (!items.length) return null;
+  return (
+    <section
+      id="minhas-entregas"
+      className="journey-deliverables"
+      aria-labelledby="minhas-entregas-title"
+    >
+      <div className="section-heading page-width">
+        <div>
+          <h2 id="minhas-entregas-title">Suas entregas</h2>
+          <p>
+            Envie aqui as entregas de cada mês. O retorno da sua mentora aparece dentro de cada uma.
+          </p>
+        </div>
+      </div>
+      <TrailDeliverables trail={trail} />
+    </section>
+  );
+}
+
 function JourneyView({
   trail,
   onOpen,
@@ -910,15 +946,18 @@ function JourneyView({
   library: JourneyContentLibrary | null | undefined;
 }) {
   return (
-    <JourneyHub
-      trail={trail}
-      journeyItems={library?.items ?? []}
-      resume={library?.resume}
-      recentNotes={library?.recentNotes}
-      onOpen={onOpen}
-      onOpenContent={onOpenContent}
-      onAgenda={() => onView("agenda")}
-    />
+    <>
+      <JourneyHub
+        trail={trail}
+        journeyItems={library?.items ?? []}
+        resume={library?.resume}
+        recentNotes={library?.recentNotes}
+        onOpen={onOpen}
+        onOpenContent={onOpenContent}
+        onAgenda={() => onView("agenda")}
+      />
+      <JourneyDeliverablesSection trail={trail} />
+    </>
   );
 }
 
