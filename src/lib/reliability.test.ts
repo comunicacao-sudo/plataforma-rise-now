@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   deliverNotification,
@@ -426,4 +427,15 @@ test("lembretes de um dia não saem horas atrasados e o link na hora tem tolerâ
     "2026-11-06T18:00:00.000Z",
   );
   assert.equal(reminderDeadline(meeting, 0, Date.parse(meeting)), "2026-11-06T18:05:00.000Z");
+});
+
+test("caderno da aula usa fila, rascunho local e grava ao sair (F2)", () => {
+  const source = readFileSync("src/components/journey-content.tsx", "utf8");
+  const notebook = source.slice(source.indexOf("function JourneyNotebook"));
+  const body = notebook.slice(0, notebook.indexOf("\nfunction ", 10));
+  assert.match(body, /queueNoteSave\(draftKey/);
+  assert.match(body, /sessionStorage\.setItem\(draftKey/);
+  assert.match(body, /visibilitychange/);
+  assert.match(body, /beforeunload/);
+  assert.match(body, /onBlur=\{\(\) => void saveLatest\.current\(\)\}/);
 });

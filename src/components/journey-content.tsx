@@ -25,6 +25,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { RecordedPlayer, type PlayerController } from "@/components/recorded-lessons";
 import { userErrorMessage } from "@/lib/user-error";
+import { queueNoteSave } from "@/lib/note-save-queue";
 const RiseAssessmentExperience = deferredView<
   import("react").ComponentProps<
     typeof import("@/components/rise-assessment").RiseAssessmentExperience
@@ -468,19 +469,77 @@ function JourneyNotebook({
   const [reflection, setReflection] = useState("");
   const [markerError, setMarkerError] = useState("");
   useAppUpdateGuard(!ready || (text === savedText && !marking));
+  // O texto mais recente e o último salvo vivem em refs: a gravação ao sair da tela,
+  // ao trocar de aba ou ao fechar usa sempre o valor atual, sem esperar um render.
+  const latest = useRef("");
+  const lastSaved = useRef("");
+  const mounted = useRef(true);
+  const draftKey = `rise-journey-notebook:${item.stepKey}`;
+
+  const saveLatest = useRef<() => Promise<void>>(async () => {});
+  saveLatest.current = async () => {
+    if (!ready || latest.current === lastSaved.current) return;
+    const value = latest.current;
+    if (mounted.current) setSaveState("saving");
+    try {
+      // Fila por etapa: duas gravações nunca chegam fora de ordem.
+      await queueNoteSave(draftKey, () =>
+        save({ data: { stepKey: item.stepKey, content: value } }),
+      );
+      lastSaved.current = value;
+      try {
+        if (sessionStorage.getItem(draftKey) === value) sessionStorage.removeItem(draftKey);
+      } catch {
+        /* navegador sem armazenamento */
+      }
+      if (mounted.current) {
+        setSavedText(value);
+        if (latest.current === value) setSaveState("saved");
+      }
+    } catch {
+      if (mounted.current) setSaveState("error");
+    }
+  };
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      void saveLatest.current();
+    };
+  }, []);
 
   useEffect(() => {
     if (!query.data || ready) return;
-    setText(query.data.note);
+    let draft: string | null = null;
+    try {
+      draft = sessionStorage.getItem(draftKey);
+    } catch {
+      /* navegador sem armazenamento */
+    }
+    lastSaved.current = query.data.note;
+    latest.current = draft ?? query.data.note;
+    setText(latest.current);
     setSavedText(query.data.note);
     setReady(true);
-  }, [query.data, ready]);
+  }, [query.data, ready, draftKey]);
+
+  function updateText(value: string) {
+    latest.current = value;
+    try {
+      sessionStorage.setItem(draftKey, value);
+    } catch {
+      /* o salvamento no servidor continua */
+    }
+    setText(value);
+  }
 
   useEffect(() => {
     if (!appendRef) return;
     appendRef.current = ready
       ? (block: string) => {
-          setText((current) => (current.trim() ? current.trimEnd() + "\n\n" : "") + block);
+          const current = latest.current;
+          updateText((current.trim() ? current.trimEnd() + "\n\n" : "") + block);
           setTab("notes");
           return true;
         }
@@ -491,19 +550,29 @@ function JourneyNotebook({
   }, [appendRef, ready]);
 
   useEffect(() => {
-    if (!ready || !query.data || text === query.data.note) return;
+    if (!ready || text === lastSaved.current) return;
     setSaveState("saving");
-    const timer = window.setTimeout(async () => {
-      try {
-        await save({ data: { stepKey: item.stepKey, content: text } });
-        setSavedText(text);
-        setSaveState("saved");
-      } catch {
-        setSaveState("error");
-      }
-    }, 800);
+    const timer = window.setTimeout(() => void saveLatest.current(), 800);
     return () => window.clearTimeout(timer);
-  }, [item.stepKey, ready, save, text, query.data]);
+  }, [ready, text]);
+
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (ready && latest.current !== lastSaved.current) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    };
+    const flush = () => {
+      if (document.visibilityState === "hidden") void saveLatest.current();
+    };
+    window.addEventListener("beforeunload", warn);
+    document.addEventListener("visibilitychange", flush);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      document.removeEventListener("visibilitychange", flush);
+    };
+  }, [ready]);
 
   async function saveMarker() {
     if (!reflection.trim()) {
@@ -550,7 +619,8 @@ function JourneyNotebook({
       <div className="notebook-editor">
         <textarea
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => updateText(event.target.value)}
+          onBlur={() => void saveLatest.current()}
           placeholder="Anote seus insights desta etapa…"
           aria-label="Anotações privadas da etapa"
           disabled={!ready}
@@ -563,7 +633,7 @@ function JourneyNotebook({
           : saveState === "saved"
             ? "Salvo automaticamente"
             : saveState === "error"
-              ? "Erro ao salvar"
+              ? "Não foi possível salvar agora. Seu texto continua aqui."
               : "Salvamento automático"}
       </div>
       <div className="notebook-tabs" role="tablist">
