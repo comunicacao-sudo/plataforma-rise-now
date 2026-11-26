@@ -68,3 +68,19 @@ test("agenda da mentorada mostra erro com Tentar novamente, não lista vazia", (
   const block = mentee.slice(0, mentee.indexOf("Nenhum encontro agendado ainda"));
   assert.match(block, /meetingsQuery\.isError \? \(\s*<LoadError/);
 });
+
+test("reserva de 1:1 pede confirmação e cancelamento não usa a caixa do navegador (2.7)", () => {
+  const source = readFileSync("src/components/rise-calendar.tsx", "utf8");
+  assert.match(source, /onClick=\{\(\) => setPending\(slot\)\}/);
+  assert.match(source, /Confirmar reserva/);
+  const agenda = source.slice(source.indexOf("export function MenteeBookingAgenda"));
+  assert.doesNotMatch(
+    agenda.slice(
+      0,
+      agenda.indexOf("\nexport function ", 10) > 0
+        ? agenda.indexOf("\nexport function ", 10)
+        : undefined,
+    ),
+    /window\.confirm/,
+  );
+});

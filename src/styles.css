@@ -14043,3 +14043,49 @@ button.journey-resume:hover {
   background: rgba(255, 255, 255, 0.94);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
 }
+
+/* ===== Onda 2.7: reserva de 1:1 com confirmação e cancelamento sem caixa do navegador ===== */
+.booking-slots button {
+  min-height: 2.75rem;
+  min-width: 4.5rem;
+}
+.booking-slots button.is-selected {
+  color: var(--ink);
+  background: var(--gold);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold) 35%, transparent);
+}
+.booking-confirm {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--gold);
+  border-radius: 14px;
+  background: var(--platform-surface, rgba(20, 20, 20, 0.96));
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.25);
+}
+.booking-confirm p {
+  margin: 0;
+  line-height: 1.45;
+}
+.booking-confirm strong {
+  text-transform: capitalize;
+}
+.booking-confirm > div,
+.booking-cancel-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+.booking-confirm .button,
+.booking-cancel-confirm .button {
+  min-height: 2.75rem;
+}
+.booking-cancel-confirm span {
+  flex: 1 1 14rem;
+  font-size: 0.9rem;
+}

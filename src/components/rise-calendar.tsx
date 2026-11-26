@@ -634,6 +634,8 @@ function SlotPicker({
   });
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
+  // Onda 2.7: tocar no horário só escolhe; a reserva acontece ao confirmar.
+  const [pending, setPending] = useState<{ startsAt: string; endsAt: string } | null>(null);
   const grouped = useMemo(() => {
     const result = new Map<string, Array<{ startsAt: string; endsAt: string }>>();
     for (const slot of query.data?.slots ?? []) {
@@ -709,7 +711,9 @@ function SlotPicker({
                     <button
                       type="button"
                       disabled={!!busy}
-                      onClick={() => void reserve(slot)}
+                      className={pending?.startsAt === slot.startsAt ? "is-selected" : undefined}
+                      aria-pressed={pending?.startsAt === slot.startsAt}
+                      onClick={() => setPending(slot)}
                       key={slot.startsAt}
                     >
                       {busy === slot.startsAt
@@ -727,6 +731,44 @@ function SlotPicker({
               <p className="ops-empty">Nenhum horário livre nos próximos 30 dias.</p>
             ) : null}
           </div>
+          {pending ? (
+            <div className="booking-confirm" role="group" aria-label="Confirmar reserva">
+              <p>
+                Confirmar{" "}
+                <strong>
+                  {new Date(pending.startsAt).toLocaleDateString("pt-BR", {
+                    weekday: "long",
+                    day: "2-digit",
+                    month: "2-digit",
+                  })}{" "}
+                  às{" "}
+                  {new Date(pending.startsAt).toLocaleTimeString("pt-BR", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </strong>{" "}
+                com {offering.mentorName}?
+              </p>
+              <div>
+                <button
+                  type="button"
+                  className="button button--glass"
+                  disabled={!!busy}
+                  onClick={() => setPending(null)}
+                >
+                  Escolher outro
+                </button>
+                <button
+                  type="button"
+                  className="button button--primary"
+                  disabled={!!busy}
+                  onClick={() => void reserve(pending)}
+                >
+                  {busy ? "Reservando…" : "Confirmar reserva"}
+                </button>
+              </div>
+            </div>
+          ) : null}
           {message ? (
             <p className="form-message" role="alert">
               {message}
@@ -747,14 +789,11 @@ export function MenteeBookingAgenda() {
   const bookings = useQuery({ queryKey: ["my-bookings"], queryFn: () => loadBookings() });
   const [selected, setSelected] = useState<BookingOffering | null>(null);
   const [message, setMessage] = useState("");
+  const [confirmingCancel, setConfirmingCancel] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
   async function cancelBooking(id: string) {
-    if (
-      !window.confirm(
-        "Cancelar este encontro 1:1? O convite também será removido do Google Agenda.",
-      )
-    )
-      return;
     setMessage("");
+    setCancelling(true);
     try {
       await cancel({ data: { id } });
       await Promise.all([
@@ -763,8 +802,12 @@ export function MenteeBookingAgenda() {
         qc.invalidateQueries({ queryKey: ["calendar-overview"] }),
         qc.invalidateQueries({ queryKey: ["booking-slots"] }),
       ]);
+      setConfirmingCancel(null);
+      setMessage("Encontro cancelado. O horário voltou a ficar livre.");
     } catch (error) {
       setMessage(userErrorMessage(error, "Não foi possível cancelar."));
+    } finally {
+      setCancelling(false);
     }
   }
   return (
@@ -822,13 +865,39 @@ export function MenteeBookingAgenda() {
                   · {item.mentorName}
                 </span>
               </div>
-              <button
-                className="button button--glass"
-                type="button"
-                onClick={() => void cancelBooking(item.id)}
-              >
-                Cancelar
-              </button>
+              {confirmingCancel === item.id ? (
+                <div
+                  className="booking-cancel-confirm"
+                  role="group"
+                  aria-label="Confirmar cancelamento"
+                >
+                  <span>Cancelar este encontro? O convite também sai do Google Agenda.</span>
+                  <button
+                    className="button button--glass"
+                    type="button"
+                    disabled={cancelling}
+                    onClick={() => setConfirmingCancel(null)}
+                  >
+                    Manter
+                  </button>
+                  <button
+                    className="button button--primary"
+                    type="button"
+                    disabled={cancelling}
+                    onClick={() => void cancelBooking(item.id)}
+                  >
+                    {cancelling ? "Cancelando…" : "Sim, cancelar"}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  className="button button--glass"
+                  type="button"
+                  onClick={() => setConfirmingCancel(item.id)}
+                >
+                  Cancelar
+                </button>
+              )}
             </article>
           ))}
         </div>
