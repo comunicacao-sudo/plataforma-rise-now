@@ -16,6 +16,7 @@ export type Database = {
     Tables: {
       allowed_emails: {
         Row: {
+          archived_at: string | null
           created_at: string
           email: string
           full_name: string | null
@@ -25,6 +26,7 @@ export type Database = {
           status: Database["public"]["Enums"]["invite_status"]
         }
         Insert: {
+          archived_at?: string | null
           created_at?: string
           email: string
           full_name?: string | null
@@ -34,6 +36,7 @@ export type Database = {
           status?: Database["public"]["Enums"]["invite_status"]
         }
         Update: {
+          archived_at?: string | null
           created_at?: string
           email?: string
           full_name?: string | null
