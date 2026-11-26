@@ -479,6 +479,24 @@ export function GoogleCalendarCard({ audience = "staff" }: { audience?: "staff" 
     setMsg("Google desconectado.");
   }
 
+  // Onda 2.8: para quem participa, o Google é opcional. Sem conexão (ou com conexão
+  // vencida), vira uma linha discreta — nunca um alerta que parece obrigação.
+  if (audience === "mentee" && !isLoading && !data?.connected) {
+    return (
+      <p className="ops-google-optional">
+        <CalendarDays size={16} aria-hidden="true" />
+        <span>
+          Opcional: veja seus encontros RISE também no seu Google Agenda.
+          {data?.reconnectRequired ? " A conexão anterior expirou." : ""}
+        </span>
+        <button type="button" className="x-link" disabled={busy} onClick={() => void connect()}>
+          {data?.reconnectRequired ? "Conectar de novo" : "Conectar"}
+        </button>
+        {msg ? <span className="form-message">{msg}</span> : null}
+      </p>
+    );
+  }
+
   return (
     <article className="admin-card ops-google">
       <div className="section-heading">

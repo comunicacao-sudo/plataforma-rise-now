@@ -14089,3 +14089,24 @@ button.journey-resume:hover {
   flex: 1 1 14rem;
   font-size: 0.9rem;
 }
+
+/* Onda 2.8: Google Agenda opcional e discreto para quem participa. */
+.ops-google-optional {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin: 0 0 1rem;
+  color: var(--platform-muted, inherit);
+  font-size: 0.9rem;
+}
+.ops-google-optional .x-link {
+  min-height: 2.75rem;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
