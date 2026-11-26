@@ -6,7 +6,8 @@ const ALLOWED_ORIGINS: RegExp[] = [
   /^https:\/\/([a-z0-9-]+\.)*mentoriarisenow\.com\.br$/i,
   /^https:\/\/plataforma-rise-now\.lovable\.app$/i,
   // Pré-visualização do projeto no Lovable (id do projeto fixo).
-  /^https:\/\/[a-z0-9-]*8338b475-316e-4d97-83aa-16de6334c11e[a-z0-9-]*\.lovable(project)?\.(app|com)$/i,
+  // Inclui "live--<id>-thr_<thread>" (sufixo com "_").
+  /^https:\/\/[a-z0-9-]*8338b475-316e-4d97-83aa-16de6334c11e[a-z0-9_-]*\.lovable(project)?\.(app|com)$/i,
   /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i,
 ];
 

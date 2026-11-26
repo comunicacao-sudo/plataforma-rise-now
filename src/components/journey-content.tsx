@@ -485,6 +485,12 @@ function JourneyNotebook({
         save({ data: { stepKey: item.stepKey, content: value } }),
       );
       lastSaved.current = value;
+      // Auditoria 2: o cache precisa refletir o que foi salvo; senão, ao reabrir a
+      // etapa, o caderno mostraria a nota antiga e a salvaria por cima da nova.
+      queryClient.setQueriesData<{ note: string }>(
+        { queryKey: ["journey-study", item.stepKey] },
+        (old) => (old ? { ...old, note: value } : old),
+      );
       try {
         if (sessionStorage.getItem(draftKey) === value) sessionStorage.removeItem(draftKey);
       } catch {
@@ -507,20 +513,30 @@ function JourneyNotebook({
     };
   }, []);
 
+  // A leitura inicial entra na mesma fila das gravações: espera um salvamento que ainda
+  // esteja a caminho (ex.: o da tela anterior) e lê a nota fresca do servidor, nunca o cache.
+  const refetchStudy = query.refetch;
   useEffect(() => {
-    if (!query.data || ready) return;
-    let draft: string | null = null;
-    try {
-      draft = sessionStorage.getItem(draftKey);
-    } catch {
-      /* navegador sem armazenamento */
-    }
-    lastSaved.current = query.data.note;
-    latest.current = draft ?? query.data.note;
-    setText(latest.current);
-    setSavedText(query.data.note);
-    setReady(true);
-  }, [query.data, ready, draftKey]);
+    if (ready) return;
+    let active = true;
+    void queueNoteSave(draftKey, () => refetchStudy()).then((fresh) => {
+      if (!active || !fresh.data) return;
+      let draft: string | null = null;
+      try {
+        draft = sessionStorage.getItem(draftKey);
+      } catch {
+        /* navegador sem armazenamento */
+      }
+      lastSaved.current = fresh.data.note;
+      latest.current = draft ?? fresh.data.note;
+      setText(latest.current);
+      setSavedText(fresh.data.note);
+      setReady(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [ready, draftKey, refetchStudy]);
 
   const updateText = useCallback(
     (value: string) => {

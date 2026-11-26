@@ -218,17 +218,30 @@ async function journeyProgressForDirectory(c: Context, enrollments: any[]) {
   try {
     const ids = enrollments.map((e: any) => e.id);
     if (!ids.length) return new Map<string, { pct: number }>();
+    // Auditoria 2: o PostgREST devolve no máximo 1000 linhas; lê o progresso em páginas.
+    const readCompleted = async () => {
+      const rows: any[] = [];
+      for (let from = 0; ; from += 1000) {
+        const page = await c.admin
+          .from("journey_step_progress")
+          .select("enrollment_id, step_key")
+          .in("enrollment_id", ids)
+          .eq("status", "completed")
+          .order("enrollment_id")
+          .order("step_key")
+          .range(from, from + 999);
+        if (page.error) return { data: null, error: page.error };
+        rows.push(...(page.data ?? []));
+        if ((page.data ?? []).length < 1000) return { data: rows, error: null };
+      }
+    };
     const [pillars, assignments, completed] = await Promise.all([
       c.admin.from("journey_pillars").select("id, current_published_version_id"),
       c.admin
         .from("enrollment_journey_versions")
         .select("enrollment_id, pillar_id, version_id")
         .in("enrollment_id", ids),
-      c.admin
-        .from("journey_step_progress")
-        .select("enrollment_id, step_key")
-        .in("enrollment_id", ids)
-        .eq("status", "completed"),
+      readCompleted(),
     ]);
     if (pillars.error || assignments.error || completed.error) return new Map();
     const versionIds = new Set<string>();
@@ -293,18 +306,11 @@ async function myWhatsAppConsent(c: Context, action: string) {
     return { authorized: current?.authorized === true, recordedAt: current?.recorded_at ?? null };
   if (!current?.authorized) return { authorized: false, recordedAt: current?.recorded_at ?? null };
   const now = new Date().toISOString();
-  const update = await c.admin
-    .from("whatsapp_contact_permissions")
-    .update({ authorized: false, recorded_by: c.userId, recorded_at: now })
-    .eq("user_id", c.userId);
-  if (update.error) throw new Error("Não foi possível retirar a autorização agora.");
-  await c.admin.from("whatsapp_contact_permission_history").insert({
-    user_id: c.userId,
-    phone: current.phone,
-    authorized: false,
-    recorded_by: c.userId,
-  });
-  await c.admin
+  const failure = new Error("Não foi possível retirar a autorização agora. Tente novamente.");
+  // Auditoria 2: ordem segura e com erro verificado em cada passo. Primeiro trava os
+  // envios pendentes e registra o histórico; só então marca a autorização como retirada.
+  // Se algo falhar no meio, a pessoa vê o erro e pode tentar de novo.
+  const pending = await c.admin
     .from("whatsapp_notifications")
     .update({
       status: "failed",
@@ -312,6 +318,19 @@ async function myWhatsAppConsent(c: Context, action: string) {
     })
     .eq("recipient_user_id", c.userId)
     .eq("status", "pending");
+  if (pending.error) throw failure;
+  const history = await c.admin.from("whatsapp_contact_permission_history").insert({
+    user_id: c.userId,
+    phone: current.phone,
+    authorized: false,
+    recorded_by: c.userId,
+  });
+  if (history.error) throw failure;
+  const update = await c.admin
+    .from("whatsapp_contact_permissions")
+    .update({ authorized: false, recorded_by: c.userId, recorded_at: now })
+    .eq("user_id", c.userId);
+  if (update.error) throw failure;
   return { authorized: false, recordedAt: now };
 }
 

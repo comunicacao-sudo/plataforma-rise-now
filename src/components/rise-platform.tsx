@@ -1374,6 +1374,14 @@ export function RisePlatform() {
   const shellClass = useMemo(() => `platform-shell platform-shell--${role}`, [role]);
 
   async function exit() {
+    // Auditoria 2: rascunhos de caderno não podem passar para outra pessoa no mesmo aparelho.
+    try {
+      for (const key of Object.keys(sessionStorage))
+        if (key.startsWith("rise-journey-notebook:") || key.startsWith("rise-notebook:"))
+          sessionStorage.removeItem(key);
+    } catch {
+      /* navegador sem armazenamento */
+    }
     await supabase.auth.signOut();
     setRole("mentee");
     setName("Participante RISE");

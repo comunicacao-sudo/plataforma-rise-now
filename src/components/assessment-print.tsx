@@ -71,6 +71,8 @@ export function AssessmentPrintDocument({
   plans: PrintPlan[];
 }) {
   const ai = (aiAnalysis?.output ?? null) as Partial<AIAssessmentInterpretation> | null;
+  // O arquivo pode ser repassado a quem participa: plano não compartilhado fica fora.
+  const sharedPlans = plans.filter((p) => p.shared_with_mentee);
   const readings = ai?.recommended_readings ?? [];
   const disc = result.disc;
   return (
@@ -216,10 +218,10 @@ export function AssessmentPrintDocument({
         </section>
       ) : null}
 
-      {plans.length ? (
+      {sharedPlans.length ? (
         <section>
           <h2>Plano de desenvolvimento</h2>
-          {plans.map((p) => (
+          {sharedPlans.map((p) => (
             <div className="assessment-print__block" key={p.id}>
               <h3>
                 {p.priority_focus} · {planStatus[p.status] ?? p.status}

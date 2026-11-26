@@ -53,3 +53,18 @@ test("F1: a equipe não define mais a senha de outra conta pelo servidor", async
   assert.doesNotMatch(body, /updateUserById/);
   assert.match(body, /password_reset_blocked/);
 });
+
+test("auditoria 2: prévia do Lovable com sufixo _thr e PDF só com planos compartilhados", async () => {
+  const { readFileSync } = await import("node:fs");
+  assert.equal(
+    originAllowed("https://live--8338b475-316e-4d97-83aa-16de6334c11e-thr_abc123.lovable.app"),
+    true,
+  );
+  const pdf = readFileSync("src/components/assessment-print.tsx", "utf8");
+  assert.match(pdf, /plans\.filter\(\(p\) => p\.shared_with_mentee\)/);
+  const backend = readFileSync("supabase/functions/rise-backend/index.ts", "utf8");
+  assert.match(backend, /\.range\(from, from \+ 999\)/);
+  const notebook = readFileSync("src/components/journey-content.tsx", "utf8");
+  assert.match(notebook, /queueNoteSave\(draftKey, \(\) => refetchStudy\(\)\)/);
+  assert.match(notebook, /setQueriesData/);
+});
