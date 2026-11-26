@@ -2393,7 +2393,8 @@ hr,
   }
   .mobile-menu {
     display: grid;
-    width: 2rem;
+    width: 2.75rem;
+    height: 2.75rem;
     place-items: center;
     cursor: pointer;
   }
@@ -10097,16 +10098,17 @@ hr,
   }
 }
 @media (max-width: 640px) {
+  /* Onda 2.5: no celular, o próximo passo e "Continue sua jornada" cabem sem rolar muito. */
   .platform-shell .next-step-hero {
-    min-height: 760px;
+    min-height: 0;
   }
   .platform-shell .next-step-hero__art {
     background-position: 64% center;
   }
   .platform-shell .next-step-hero__content {
     align-items: flex-end;
-    padding-top: 112px;
-    padding-bottom: 54px;
+    padding-top: 84px;
+    padding-bottom: 28px;
     padding-left: 0;
   }
   .platform-shell .next-step-hero__copy {
@@ -10114,29 +10116,30 @@ hr,
   }
   .platform-shell .next-step-hero h1 {
     max-width: 100%;
-    font-size: clamp(2.9rem, 14vw, 4.1rem);
-    line-height: 0.96;
+    font-size: clamp(2.1rem, 9.6vw, 2.8rem);
+    line-height: 1.02;
+    letter-spacing: -0.035em;
   }
   .platform-shell .next-step-hero__copy > p {
-    margin-top: 22px;
-    font-size: 1rem;
+    margin-top: 14px;
+    font-size: 0.98rem;
   }
   .platform-shell .next-step-hero__meta {
     display: grid;
     width: 100%;
-    gap: 12px;
-    margin-top: 52px;
+    gap: 6px;
+    margin-top: 18px;
   }
   .platform-shell .next-step-hero__meta span,
   .platform-shell .next-step-hero__meta span + span {
-    min-height: 34px;
+    min-height: 28px;
     margin: 0;
     border-left: 0;
     padding: 0;
   }
   .platform-shell .next-step-hero__button {
-    min-height: 66px;
-    margin-top: 22px;
+    min-height: 56px;
+    margin-top: 18px;
   }
 }
 
@@ -13986,4 +13989,57 @@ button.journey-resume:hover {
 [role="button"][tabindex="0"]:focus-visible {
   outline: 3px solid #d9a94b;
   outline-offset: 3px;
+}
+
+/* ===== Onda 2.10: alvos de toque ≥ 44 px e contraste ===== */
+/* Pontos de progresso da etapa: o traço continua fino, a área de toque cresce. */
+.lesson-stage-progress button {
+  position: relative;
+}
+.lesson-stage-progress button::after {
+  content: "";
+  position: absolute;
+  inset: -18px 0;
+}
+/* RISE 90: marcar marco, remover marco e "Editar" com área de toque confortável. */
+.x-ms__item > button:first-child {
+  position: relative;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+.x-ms__item > button:first-child::after {
+  content: "";
+  position: absolute;
+  inset: -10px;
+}
+.x-ms__del {
+  display: grid;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  place-items: center;
+}
+.goal-card__number .x-link {
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+}
+/* "Em revisão" legível nos dois temas (6,7:1). */
+.ops-status--em_revisao {
+  color: #ffffff;
+  background: #80503d;
+}
+/* Play das capas no canto, como selo: não cobre mais o título desenhado na capa. */
+.journey-content-cover > svg {
+  left: 0.6rem;
+  bottom: 0.55rem;
+  box-sizing: content-box;
+  width: 1.2rem;
+  height: 1.2rem;
+  padding: 0.5rem;
+  border-radius: 999px;
+  background: rgba(8, 42, 36, 0.82);
+  filter: none;
+}
+.platform-shell[data-theme="light"] .journey-content-cover > svg {
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
 }
