@@ -24,6 +24,7 @@ import { proofHash } from "../_shared/protected-resources.ts";
 import { authorizedDriveAccess, googleDriveScope, hasDriveScope } from "../_shared/google-drive.ts";
 import { computeBookingSlots } from "../_shared/booking-slots.ts";
 import { contentRequestAllowed } from "../_shared/content-access.ts";
+import { journeyProgressByEnrollment } from "../_shared/journey-progress.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.117.2";
 import {
   AI_ASSESSMENT_OUTPUT_JSON_SCHEMA,
@@ -208,6 +209,73 @@ async function getMentorDirectory(c: Context) {
   };
 }
 
+/**
+ * Avanço de cada matrícula na jornada nova. Falha aqui nunca derruba o painel: sem os
+ * dados, o painel volta ao campo antigo (`progress_pct`).
+ */
+async function journeyProgressForDirectory(c: Context, enrollments: any[]) {
+  try {
+    const ids = enrollments.map((e: any) => e.id);
+    if (!ids.length) return new Map<string, { pct: number }>();
+    const [pillars, assignments, completed] = await Promise.all([
+      c.admin.from("journey_pillars").select("id, current_published_version_id"),
+      c.admin
+        .from("enrollment_journey_versions")
+        .select("enrollment_id, pillar_id, version_id")
+        .in("enrollment_id", ids),
+      c.admin
+        .from("journey_step_progress")
+        .select("enrollment_id, step_key")
+        .in("enrollment_id", ids)
+        .eq("status", "completed"),
+    ]);
+    if (pillars.error || assignments.error || completed.error) return new Map();
+    const versionIds = new Set<string>();
+    for (const p of pillars.data ?? [])
+      if (p.current_published_version_id) versionIds.add(p.current_published_version_id);
+    for (const a of assignments.data ?? []) versionIds.add(a.version_id);
+    if (!versionIds.size) return new Map();
+    const steps = await c.admin
+      .from("journey_steps")
+      .select("version_id, stable_key, required, month_number, access_scope, cohort_id, mentee_id")
+      .in("version_id", [...versionIds])
+      .is("archived_at", null);
+    if (steps.error) return new Map();
+    return journeyProgressByEnrollment(
+      enrollments.map((e: any) => ({
+        id: e.id,
+        menteeId: e.mentee?.id ?? null,
+        cohortId: e.cohort_id ?? null,
+        currentMonth: e.current_month ?? 1,
+      })),
+      (pillars.data ?? []).map((p: any) => ({
+        id: p.id,
+        currentPublishedVersionId: p.current_published_version_id ?? null,
+      })),
+      (assignments.data ?? []).map((a: any) => ({
+        enrollmentId: a.enrollment_id,
+        pillarId: a.pillar_id,
+        versionId: a.version_id,
+      })),
+      (steps.data ?? []).map((s: any) => ({
+        versionId: s.version_id,
+        stableKey: s.stable_key,
+        required: s.required !== false,
+        monthNumber: s.month_number ?? null,
+        accessScope: s.access_scope ?? "general",
+        cohortId: s.cohort_id ?? null,
+        menteeId: s.mentee_id ?? null,
+      })),
+      (completed.data ?? []).map((r: any) => ({
+        enrollmentId: r.enrollment_id,
+        stepKey: r.step_key,
+      })),
+    );
+  } catch {
+    return new Map();
+  }
+}
+
 async function getDirectory(c: Context) {
   await requireStaff(c);
   const [mentorRoles, cohorts, phases, specialties, enrollments, allowed, authUsers, accessTrash] =
@@ -250,6 +318,7 @@ async function getDirectory(c: Context) {
   if (phases.error) throw new Error(phases.error.message);
   if (specialties.error) throw new Error(specialties.error.message);
   if (enrollments.error) throw new Error(enrollments.error.message);
+  const journeyProgress = await journeyProgressForDirectory(c, enrollments.data ?? []);
   if (allowed.error) throw new Error(allowed.error.message);
   if (authUsers.error) throw new Error(authUsers.error.message);
   if (accessTrash.error) throw new Error("Não foi possível conferir os acessos na lixeira.");
@@ -316,7 +385,7 @@ async function getDirectory(c: Context) {
     enrollments: (enrollments.data ?? []).map((e: any) => ({
       id: e.id,
       status: e.status,
-      progress: e.progress_pct,
+      progress: journeyProgress.get(e.id)?.pct ?? e.progress_pct,
       month: e.current_month,
       cohortId: e.cohort_id,
       menteeId: e.mentee?.id,

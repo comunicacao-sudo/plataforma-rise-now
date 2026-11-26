@@ -2227,8 +2227,9 @@ export function JourneyContentAdmin() {
                         <strong>{s.title || "Etapa sem título"}</strong>
                         <p>
                           {when ? new Date(when).toLocaleDateString("pt-BR") : "Data a definir"} ·{" "}
-                          {formatNames[s.format] ?? "Etapa"} · {counts.video} aula(s) ·{" "}
-                          {counts.material} material(is)
+                          {formatNames[s.format] ?? "Etapa"} ·{" "}
+                          {counts.video === 1 ? "1 aula" : `${counts.video} aulas`} ·{" "}
+                          {counts.material === 1 ? "1 material" : `${counts.material} materiais`}
                           {counts.questionnaire ? " · questionário" : ""}
                         </p>
                       </div>
