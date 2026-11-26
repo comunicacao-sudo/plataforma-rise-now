@@ -6,6 +6,7 @@ import {
   protectedDialogEvent as eventName,
   type ProtectedDialogRequest as Request,
 } from "@/lib/protected-dialog";
+import { userErrorMessage } from "@/lib/user-error";
 export function ProtectedOperationHost() {
   const authorize = useServerFn(authorizeProtectedOperation);
   const [request, setRequest] = useState<Request | null>(null);
@@ -67,9 +68,7 @@ export function ProtectedOperationHost() {
       close(result.proof);
     } catch (caught) {
       setPassword("");
-      setError(
-        caught instanceof Error ? caught.message : "Não foi possível confirmar sua identidade.",
-      );
+      setError(userErrorMessage(caught, "Não foi possível confirmar sua identidade."));
     } finally {
       setBusy(false);
     }

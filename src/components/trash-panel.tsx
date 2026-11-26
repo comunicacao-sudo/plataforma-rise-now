@@ -6,6 +6,7 @@ import { listTrash, restoreTrashResource } from "@/lib/protected.functions";
 import { protectedResources } from "../../supabase/functions/_shared/protected-resources";
 import { confirmProtectedOperation } from "@/lib/protected-dialog";
 import { invalidateTrashData } from "@/lib/trash-sync";
+import { userErrorMessage } from "@/lib/user-error";
 export function TrashPanel() {
   const qc = useQueryClient(),
     load = useServerFn(listTrash),
@@ -41,7 +42,7 @@ export function TrashPanel() {
       await invalidateTrashData(qc);
       if (query.data?.items.length === 1 && offset > 0) setOffset(Math.max(0, offset - 50));
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível recuperar o registro.");
+      setMessage(userErrorMessage(error, "Não foi possível recuperar o registro."));
     } finally {
       setBusy(false);
     }

@@ -38,6 +38,7 @@ import {
   journeyStepSignature,
   liveJourneyQueryOptions,
 } from "@/lib/journey-sync";
+import { userErrorMessage } from "@/lib/user-error";
 
 const formatLabels: Record<JourneyDraftStep["format"], string> = {
   questionnaire: "Questionário",
@@ -177,7 +178,7 @@ function StepForm({
             },
       );
     } catch (error) {
-      setUploadError(error instanceof Error ? error.message : "Não foi possível enviar a capa.");
+      setUploadError(userErrorMessage(error, "Não foi possível enviar a capa."));
     } finally {
       setUploading("");
     }
@@ -520,7 +521,7 @@ function JourneyPillarPanel({
       setRenameOpen(false);
       await invalidateJourneyData(qc);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível editar o pilar.");
+      setMessage(userErrorMessage(error, "Não foi possível editar o pilar."));
     } finally {
       setBusy("");
     }
@@ -589,7 +590,7 @@ function JourneyPillarPanel({
       ]);
       setMessage("Rascunho salvo. Nada muda para participantes até a publicação.");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível salvar o rascunho.");
+      setMessage(userErrorMessage(error, "Não foi possível salvar o rascunho."));
     } finally {
       setBusy("");
     }
@@ -655,7 +656,7 @@ function JourneyPillarPanel({
 
       setMessage("Alterações publicadas com sucesso.");
     } catch (error) {
-      const detail = error instanceof Error ? error.message : "Não foi possível publicar.";
+      const detail = userErrorMessage(error, "Não foi possível publicar.");
       if (draftWasSaved) {
         setLocalSteps(null);
         setBaseRevision(null);
@@ -682,9 +683,7 @@ function JourneyPillarPanel({
       await invalidateJourneyData(qc);
       setMessage("Conclusão confirmada. O próximo passo dessa pessoa foi recalculado.");
     } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : "Não foi possível confirmar a conclusão.",
-      );
+      setMessage(userErrorMessage(error, "Não foi possível confirmar a conclusão."));
     } finally {
       setBusy("");
     }
@@ -706,7 +705,7 @@ function JourneyPillarPanel({
       await invalidateJourneyData(qc);
       setMessage(`Conclusão desfeita para ${menteeName}.`);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível desfazer a conclusão.");
+      setMessage(userErrorMessage(error, "Não foi possível desfazer a conclusão."));
     } finally {
       setBusy("");
     }

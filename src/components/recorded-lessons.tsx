@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { getProtectedDrivePlayback } from "@/lib/content.functions";
+import { userErrorMessage } from "@/lib/user-error";
 import { driveFileId } from "../../supabase/functions/_shared/video-media";
 import {
   ArrowLeft,
@@ -103,7 +104,7 @@ function DrivePlayer(props: RecordedPlayerProps) {
     return (
       <div className="recorded-player__empty" role="status">
         <VideoOff size={30} />
-        <p>{query.error.message}</p>
+        <p>{userErrorMessage(query.error, "Não foi possível abrir esta aula agora.")}</p>
         <button type="button" className="button button--glass" onClick={() => void query.refetch()}>
           Tentar novamente
         </button>

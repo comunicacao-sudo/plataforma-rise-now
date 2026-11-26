@@ -6,6 +6,7 @@ import {
   saveWhatsAppContact,
   type WhatsAppContact,
 } from "@/lib/whatsapp.functions";
+import { userErrorMessage } from "@/lib/user-error";
 
 function ContactRow({ contact }: { contact: WhatsAppContact }) {
   const client = useQueryClient();
@@ -23,9 +24,7 @@ function ContactRow({ contact }: { contact: WhatsAppContact }) {
       setMessage("Telefone e autorização salvos.");
       await client.invalidateQueries({ queryKey: ["whatsapp-contacts"] });
     } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : "Não foi possível salvar. Tente novamente.",
-      );
+      setMessage(userErrorMessage(error, "Não foi possível salvar. Tente novamente."));
     } finally {
       setBusy(false);
     }

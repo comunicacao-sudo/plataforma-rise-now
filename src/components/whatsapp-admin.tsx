@@ -13,6 +13,7 @@ import {
 import { WhatsAppAutomations } from "./whatsapp-automations";
 import { WhatsAppContacts } from "./whatsapp-contacts";
 import { WhatsAppSendWindow } from "./whatsapp-send-window";
+import { userErrorMessage } from "@/lib/user-error";
 
 const eventLabels: Record<string, string> = {
   account_created: "Conta criada",
@@ -101,9 +102,7 @@ export function WhatsAppAdmin() {
       const result = await action();
       setFeedback(result.ok ? success : result.error || "Não foi possível concluir a ação.");
     } catch (actionError) {
-      setFeedback(
-        actionError instanceof Error ? actionError.message : "Não foi possível concluir a ação.",
-      );
+      setFeedback(userErrorMessage(actionError, "Não foi possível concluir a ação."));
     } finally {
       await queryClient.invalidateQueries({ queryKey: ["whatsapp-admin-state"] });
       setBusy(null);

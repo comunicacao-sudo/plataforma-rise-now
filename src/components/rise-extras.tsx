@@ -26,6 +26,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { SectionHero } from "@/components/section-hero";
 import { getMentorDirectory } from "@/lib/mentor-directory.functions";
 import { applyRiseTheme, normalizeRiseTheme } from "@/lib/theme";
+import { userErrorMessage } from "@/lib/user-error";
 
 /* ================= Calendar ================= */
 
@@ -279,7 +280,7 @@ export function MaterialsManager({
       await moveResourceToTrash({ data: { type: "material", id: m.id, proof } });
       await qc.invalidateQueries({ queryKey: ["materials", key] });
     } catch (error) {
-      setMsg(error instanceof Error ? error.message : "Não foi possível excluir o material.");
+      setMsg(userErrorMessage(error, "Não foi possível excluir o material."));
     }
   }
 
@@ -1342,9 +1343,7 @@ function AvatarCropEditor({
       await onSave(new File([blob], "avatar.webp", { type: "image/webp" }));
     } catch (error) {
       setCropError(
-        error instanceof Error && error.message
-          ? error.message
-          : "Não foi possível recortar esta foto. Tente novamente.",
+        userErrorMessage(error, "Não foi possível recortar esta foto. Tente novamente."),
       );
     } finally {
       setSaving(false);
@@ -1583,7 +1582,7 @@ export function ProfileModal({
       setPhotoFile(null);
       setMsg("Foto atualizada e sincronizada na plataforma.");
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Não foi possível enviar a foto.";
+      const message = userErrorMessage(error, "Não foi possível enviar a foto.");
       setMsg(message);
       throw new Error(message);
     } finally {

@@ -9,6 +9,7 @@ import {
   type SendWindow,
 } from "../../supabase/functions/_shared/send-window.ts";
 import { saveWhatsAppWindow } from "@/lib/whatsapp.functions";
+import { userErrorMessage } from "@/lib/user-error";
 
 const ORDERED_DAYS = [1, 2, 3, 4, 5, 6, 0];
 
@@ -46,7 +47,7 @@ export function WhatsAppSendWindow({
       );
       if (result.ok) await queryClient.invalidateQueries({ queryKey: ["whatsapp-admin-state"] });
     } catch (error) {
-      onFeedback(error instanceof Error ? error.message : "Não foi possível salvar.");
+      onFeedback(userErrorMessage(error, "Não foi possível salvar."));
     } finally {
       setSaving(false);
     }

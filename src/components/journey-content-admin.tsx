@@ -73,6 +73,7 @@ import { getJourneyEditor, type JourneyDraftStep } from "@/lib/journey.functions
 import { invalidateJourneyData, liveJourneyQueryOptions } from "@/lib/journey-sync";
 import { prepareJourneyCover } from "@/lib/prepare-journey-cover";
 import { uploadLessonToR2, getR2PlaybackUrl } from "@/lib/r2-worker";
+import { userErrorMessage } from "@/lib/user-error";
 
 const typeLabel: Record<StageContentItem["contentType"], string> = {
   video: "Aula gravada",
@@ -224,7 +225,7 @@ function ContentForm({
       setCoverPath(signed.path);
       setCoverPreview(URL.createObjectURL(prepared));
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível enviar a capa.");
+      setMessage(userErrorMessage(error, "Não foi possível enviar a capa."));
     } finally {
       setCoverUploading(false);
     }
@@ -265,10 +266,7 @@ function ContentForm({
           if (result.durationSeconds) setDuration(String(Math.ceil(result.durationSeconds / 60)));
         })
         .catch((error) => {
-          if (active)
-            setMessage(
-              error instanceof Error ? error.message : "Não foi possível detectar a duração.",
-            );
+          if (active) setMessage(userErrorMessage(error, "Não foi possível detectar a duração."));
         })
         .finally(() => {
           if (active) setDetectingDuration(false);
@@ -324,7 +322,7 @@ function ContentForm({
       setDurationSeconds(seconds);
       setDuration(seconds ? String(Math.ceil(seconds / 60)) : "");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível enviar a aula.");
+      setMessage(userErrorMessage(error, "Não foi possível enviar a aula."));
     } finally {
       setUploading(false);
       setProgress(null);
@@ -355,7 +353,7 @@ function ContentForm({
       setExternalUrl("");
       if (!title.trim()) setTitle(file.name);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível enviar o material.");
+      setMessage(userErrorMessage(error, "Não foi possível enviar o material."));
     } finally {
       setUploading(false);
     }
@@ -448,7 +446,7 @@ function ContentForm({
       await invalidateJourneyData(qc);
       onDone();
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível salvar.");
+      setMessage(userErrorMessage(error, "Não foi possível salvar."));
     } finally {
       setBusy(false);
     }
@@ -1138,7 +1136,7 @@ function StageVideoPreview({ item }: { item: StageContentItem }) {
   if (query.isError)
     return (
       <div className="recorded-player__empty" role="status">
-        <p>{query.error.message}</p>
+        <p>{userErrorMessage(query.error, "Não foi possível carregar este conteúdo.")}</p>
         <button type="button" className="button button--glass" onClick={() => void query.refetch()}>
           Tentar novamente
         </button>
@@ -1420,7 +1418,7 @@ function StageContentManager({
       });
       await invalidateJourneyData(qc);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível alterar a ordem.");
+      setMessage(userErrorMessage(error, "Não foi possível alterar a ordem."));
     } finally {
       setReordering(false);
     }
@@ -1442,7 +1440,7 @@ function StageContentManager({
       setRenaming(null);
       await invalidateJourneyData(qc);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível renomear o módulo.");
+      setMessage(userErrorMessage(error, "Não foi possível renomear o módulo."));
     } finally {
       setReordering(false);
     }
@@ -1467,7 +1465,7 @@ function StageContentManager({
       setTargetModule("");
       await invalidateJourneyData(qc);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível mover para o módulo.");
+      setMessage(userErrorMessage(error, "Não foi possível mover para o módulo."));
     } finally {
       setReordering(false);
     }
@@ -1541,7 +1539,7 @@ function StageContentManager({
       await deleteFn({ data: { id: item.id, proof } });
       await invalidateJourneyData(qc);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível remover.");
+      setMessage(userErrorMessage(error, "Não foi possível remover."));
     }
   }
 

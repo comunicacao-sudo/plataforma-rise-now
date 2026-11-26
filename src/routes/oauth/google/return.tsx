@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { completeGoogleConnect } from "@/lib/google.functions";
 import { oauthConnector } from "@/lib/google-oauth";
+import { userErrorMessage } from "@/lib/user-error";
 
 export const Route = createFileRoute("/oauth/google/return")({
   head: () => ({
@@ -48,8 +49,10 @@ function OAuthReturn() {
         notify("riseGoogleOAuthComplete");
       })
       .catch((error: unknown) => {
-        const failureMessage =
-          error instanceof Error ? error.message : "A conexão não foi concluída. Tente de novo.";
+        const failureMessage = userErrorMessage(
+          error,
+          "A conexão não foi concluída. Tente de novo.",
+        );
         setMessage(`${failureMessage} Você pode fechar esta janela.`);
         notify("riseGoogleOAuthFailed", failureMessage);
       });

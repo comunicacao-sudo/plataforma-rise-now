@@ -55,6 +55,7 @@ import {
   MaterialsManager,
   Rise90StaffContent,
 } from "@/components/rise-extras";
+import { userErrorMessage } from "@/lib/user-error";
 const JourneyAdmin = deferredView<
   import("react").ComponentProps<typeof import("@/components/journey-admin").JourneyAdmin> & object
 >(() => import("@/components/journey-admin").then((module) => ({ default: module.JourneyAdmin })));
@@ -452,9 +453,9 @@ export function GoogleCalendarCard({ audience = "staff" }: { audience?: "staff" 
     } catch (error) {
       popup.close();
       setMsg(
-        error instanceof Error && error.message !== "closed"
-          ? error.message
-          : "A conexão não foi concluída. Tente de novo.",
+        error instanceof Error && error.message === "closed"
+          ? "A conexão não foi concluída. Tente de novo."
+          : userErrorMessage(error, "A conexão não foi concluída. Tente de novo."),
       );
     } finally {
       setBusy(false);
@@ -812,9 +813,7 @@ function RecordingEditor({ m, onDone }: { m: MeetingRow; onDone: () => void }) {
       await qc.invalidateQueries({ queryKey: ["meetings"] });
       onDone();
     } catch (error) {
-      setMsg(
-        error instanceof Error ? error.message : "Não foi possível salvar. Confira datas e links.",
-      );
+      setMsg(userErrorMessage(error, "Não foi possível salvar. Confira datas e links."));
     } finally {
       setBusy(false);
     }
@@ -925,9 +924,7 @@ function StaffAgenda() {
     });
     if (!proof) return;
     const r = await cancelFn({ data: { id: m.id, proof } }).catch((error: unknown) => {
-      window.alert(
-        error instanceof Error ? error.message : "Não foi possível cancelar o encontro.",
-      );
+      window.alert(userErrorMessage(error, "Não foi possível cancelar o encontro."));
       return null;
     });
     if (!r) return;
@@ -1992,9 +1989,7 @@ function MembersPanel({ mode }: { mode: "students" | "access" }) {
       setAccessMessage(archived ? "Acesso enviado para a lixeira." : "Acesso recuperado.");
       setAccessView("active");
     } catch (error) {
-      setAccessMessage(
-        error instanceof Error ? error.message : "Não foi possível alterar o acesso.",
-      );
+      setAccessMessage(userErrorMessage(error, "Não foi possível alterar o acesso."));
     } finally {
       setArchiveBusy(false);
     }

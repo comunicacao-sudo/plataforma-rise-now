@@ -24,6 +24,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { RecordedPlayer, type PlayerController } from "@/components/recorded-lessons";
+import { userErrorMessage } from "@/lib/user-error";
 const RiseAssessmentExperience = deferredView<
   import("react").ComponentProps<
     typeof import("@/components/rise-assessment").RiseAssessmentExperience
@@ -137,9 +138,7 @@ function StageQuestionnaire({
       ]);
       setMessage("Questionário enviado com sucesso.");
     } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : "Não foi possível enviar o questionário.",
-      );
+      setMessage(userErrorMessage(error, "Não foi possível enviar o questionário."));
     } finally {
       setBusy(false);
     }
@@ -524,7 +523,7 @@ function JourneyNotebook({
       setMarking(false);
       await queryClient.invalidateQueries({ queryKey: ["journey-study", item.stepKey] });
     } catch (error) {
-      setMarkerError(error instanceof Error ? error.message : "Não foi possível salvar.");
+      setMarkerError(userErrorMessage(error, "Não foi possível salvar."));
     }
   }
 
@@ -784,10 +783,7 @@ export function JourneyContentLessonPage({
         if (!cancelled) setR2Url(result.url);
       })
       .catch((error) => {
-        if (!cancelled)
-          setR2Error(
-            error instanceof Error ? error.message : "Não foi possível liberar esta aula.",
-          );
+        if (!cancelled) setR2Error(userErrorMessage(error, "Não foi possível liberar esta aula."));
       })
       .finally(() => {
         if (!cancelled) setR2Loading(false);

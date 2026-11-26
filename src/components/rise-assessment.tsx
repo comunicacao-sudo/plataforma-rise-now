@@ -40,6 +40,7 @@ import {
   saveAssessmentDevelopmentPlan,
   startAssessment,
 } from "@/lib/assessment.functions";
+import { userErrorMessage } from "@/lib/user-error";
 
 type PublicResult = Partial<CalculatedAssessmentResult> & {
   summary?: CalculatedAssessmentResult["summary"];
@@ -1200,9 +1201,7 @@ export function RiseAssessmentExperience({
   useEffect(() => setSelected(answers.get(question.id) ?? null), [answers, question.id]);
 
   const failureText = (error: unknown) =>
-    error instanceof Error && error.message
-      ? error.message
-      : "Não foi possível salvar agora. Confira sua internet e tente de novo.";
+    userErrorMessage(error, "Não foi possível salvar agora. Confira sua internet e tente de novo.");
 
   async function begin() {
     setBusy(true);

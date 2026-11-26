@@ -27,6 +27,7 @@ import {
   type WhatsAppAutomation,
   type WhatsAppAutomationDraft,
 } from "@/lib/whatsapp.functions";
+import { userErrorMessage } from "@/lib/user-error";
 
 const QUERY_KEY = ["whatsapp-automations"];
 
@@ -86,7 +87,7 @@ export function WhatsAppAutomations({
       if (result.ok) await queryClient.invalidateQueries({ queryKey: QUERY_KEY });
       return result.ok;
     } catch (actionError) {
-      onFeedback(actionError instanceof Error ? actionError.message : "Não foi possível concluir.");
+      onFeedback(userErrorMessage(actionError, "Não foi possível concluir."));
       return false;
     } finally {
       setBusy(null);
@@ -100,9 +101,7 @@ export function WhatsAppAutomations({
       setGroups(result.groups ?? []);
       if (!result.ok) onFeedback(result.error || "Não foi possível listar os grupos.");
     } catch (listError) {
-      onFeedback(
-        listError instanceof Error ? listError.message : "Não foi possível listar os grupos.",
-      );
+      onFeedback(userErrorMessage(listError, "Não foi possível listar os grupos."));
     } finally {
       setBusy(null);
     }

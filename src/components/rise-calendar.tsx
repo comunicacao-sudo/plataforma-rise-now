@@ -29,6 +29,7 @@ import {
   type CalendarEvent,
   updateBookingOffering,
 } from "@/lib/google.functions";
+import { userErrorMessage } from "@/lib/user-error";
 
 type CalendarMode = "month" | "week" | "day";
 
@@ -272,9 +273,7 @@ function OfferingModal({
       });
       onClose(true);
     } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : "Não foi possível salvar a disponibilidade.",
-      );
+      setMessage(userErrorMessage(error, "Não foi possível salvar a disponibilidade."));
     } finally {
       setBusy(false);
     }
@@ -494,7 +493,7 @@ export function StaffBookingOfferings({ directory }: { directory: RiseDirectory 
       });
       await qc.invalidateQueries({ queryKey: ["booking-offerings"] });
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível atualizar o encontro.");
+      setMessage(userErrorMessage(error, "Não foi possível atualizar o encontro."));
     } finally {
       setBusyId("");
     }
@@ -516,7 +515,7 @@ export function StaffBookingOfferings({ directory }: { directory: RiseDirectory 
       ]);
       setMessage("Disponibilidade excluída.");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível excluir o encontro.");
+      setMessage(userErrorMessage(error, "Não foi possível excluir o encontro."));
     } finally {
       setBusyId("");
     }
@@ -659,7 +658,7 @@ function SlotPicker({
       onBooked?.(slot.startsAt);
       onClose();
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível reservar.");
+      setMessage(userErrorMessage(error, "Não foi possível reservar."));
     } finally {
       setBusy("");
     }
@@ -692,9 +691,7 @@ function SlotPicker({
           {query.isLoading ? <p className="ops-muted">Comparando as duas agendas…</p> : null}
           {query.error ? (
             <p className="form-message">
-              {query.error instanceof Error
-                ? query.error.message
-                : "Não foi possível consultar os horários."}
+              {userErrorMessage(query.error, "Não foi possível consultar os horários.")}
             </p>
           ) : null}
           <div className="booking-slots">
@@ -767,7 +764,7 @@ export function MenteeBookingAgenda() {
         qc.invalidateQueries({ queryKey: ["booking-slots"] }),
       ]);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível cancelar.");
+      setMessage(userErrorMessage(error, "Não foi possível cancelar."));
     }
   }
   return (

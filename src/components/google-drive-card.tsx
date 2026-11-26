@@ -9,6 +9,7 @@ import {
   startGoogleDriveConnect,
 } from "@/lib/google.functions";
 import { waitForGoogleOAuth } from "@/lib/google-oauth";
+import { userErrorMessage } from "@/lib/user-error";
 
 export function GoogleDriveCard() {
   const qc = useQueryClient();
@@ -47,9 +48,7 @@ export function GoogleDriveCard() {
       setMessage("Google Drive conectado. Autorize abaixo as gravações já cadastradas.");
     } catch (error) {
       popup.close();
-      setMessage(
-        error instanceof Error ? error.message : "Não foi possível conectar o Google Drive.",
-      );
+      setMessage(userErrorMessage(error, "Não foi possível conectar o Google Drive."));
     } finally {
       setBusy(false);
     }
@@ -64,7 +63,7 @@ export function GoogleDriveCard() {
         "Gravação autorizada. O arquivo permanece no Drive e o público da aula foi preservado.",
       );
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível autorizar a gravação.");
+      setMessage(userErrorMessage(error, "Não foi possível autorizar a gravação."));
     } finally {
       setBusy(false);
     }
@@ -76,7 +75,7 @@ export function GoogleDriveCard() {
       await refresh();
       setMessage("Drive desconectado da RISE. As autorizações desta conexão foram removidas.");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível desconectar.");
+      setMessage(userErrorMessage(error, "Não foi possível desconectar."));
     } finally {
       setBusy(false);
     }
