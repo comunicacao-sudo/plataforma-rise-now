@@ -26,6 +26,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RecordedPlayer, type PlayerController } from "@/components/recorded-lessons";
 import { userErrorMessage } from "@/lib/user-error";
 import { queueNoteSave } from "@/lib/note-save-queue";
+import { stageMetaLabel } from "@/lib/journey-duration";
 const RiseAssessmentExperience = deferredView<
   import("react").ComponentProps<
     typeof import("@/components/rise-assessment").RiseAssessmentExperience
@@ -283,10 +284,7 @@ function ContentCard({
           Mês {item.monthNumber} · {item.pillarName}
         </span>
         <strong>{item.title}</strong>
-        <small>
-          {(item.videos?.length ?? 0) > 1 ? `${item.videos!.length} aulas` : typeLabel(item)}
-          {item.durationMinutes ? ` · ${item.durationMinutes} min` : ""}
-        </small>
+        <small>{stageMetaLabel(item.videos, item.durationMinutes, typeLabel(item))}</small>
       </button>
     </article>
   );

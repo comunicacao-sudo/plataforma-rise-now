@@ -16,6 +16,7 @@ import { SectionHero } from "@/components/section-hero";
 import { NextMeetingMini } from "@/components/rise-ops";
 import type { Trail, TrailLesson } from "@/components/rise-trail";
 import type { JourneyContentItem, JourneyResume, NotebookEntry } from "@/lib/content.functions";
+import { formatMinutes } from "@/lib/journey-duration";
 import {
   buildJourneyTimelineItems,
   isJourneyTimelineItemDisabled,
@@ -131,7 +132,7 @@ export function JourneyHub({
     const minutes = videos.reduce((sum, video) => sum + (video.durationMinutes ?? 0), 0);
     const meta =
       kind === "video" && videos.length > 1
-        ? `${videos.length} aulas${minutes ? ` · cerca de ${minutes} min` : ""}`
+        ? `${videos.length} aulas${minutes ? ` · cerca de ${formatMinutes(minutes)}` : ""}`
         : kind === "video" && content?.durationMinutes
           ? `${content.durationMinutes} min`
           : kind === "one"
