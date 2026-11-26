@@ -647,17 +647,18 @@ async function setAccessArchived(c: Context, d: any) {
   return protectedService(c).restore({ id: target.data.id, proof: d.proof });
 }
 
+/**
+ * F1: definir a senha de outra pessoa direto pelo servidor permitia que qualquer
+ * pessoa da equipe entrasse na conta de outra (inclusive mentoras e administradora).
+ * Nenhuma tela usa esta ação: a equipe envia o LINK de recuperação, e a própria pessoa
+ * cria a senha. A ação fica desligada e a tentativa é registrada na auditoria.
+ */
 async function resetMemberPassword(c: Context, d: any) {
   await requireStaff(c);
-  if (String(d.password ?? "").length < 8)
-    throw new Error("A senha precisa ter ao menos 8 caracteres.");
-  const { error } = await c.admin.auth.admin.updateUserById(d.userId, {
-    password: d.password,
-    user_metadata: { must_change_password: true },
-  });
-  if (error) throw new Error(error.message);
-  await audit(c, "password_reset", d.userId);
-  return { ok: true };
+  await audit(c, "password_reset_blocked", String(d?.userId ?? ""));
+  throw new Error(
+    "Por segurança, a senha não é mais definida pela equipe. Use “Enviar nova senha”: a pessoa recebe um link para criar a própria senha.",
+  );
 }
 
 /**

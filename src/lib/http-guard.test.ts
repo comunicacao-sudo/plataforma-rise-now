@@ -44,3 +44,12 @@ test("LGPD: a participante retira sozinha a autorização de WhatsApp (F6)", asy
   const ui = readFileSync("src/components/rise-extras.tsx", "utf8");
   assert.match(ui, /role === "mentee" \? <WhatsAppConsentControl \/> : null/);
 });
+
+test("F1: a equipe não define mais a senha de outra conta pelo servidor", async () => {
+  const { readFileSync } = await import("node:fs");
+  const backend = readFileSync("supabase/functions/rise-backend/index.ts", "utf8");
+  const fn = backend.slice(backend.indexOf("async function resetMemberPassword"));
+  const body = fn.slice(0, fn.indexOf("\n}\n"));
+  assert.doesNotMatch(body, /updateUserById/);
+  assert.match(body, /password_reset_blocked/);
+});
