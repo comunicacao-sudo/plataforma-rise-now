@@ -13939,3 +13939,51 @@ button.journey-resume:hover {
     text-align: center;
   }
 }
+
+/* Falha de carregamento: nunca parecer lista vazia (Onda 2.2). */
+.load-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+  padding: 1rem 1.25rem;
+  margin: 0.5rem 0 1rem;
+  border: 1px solid color-mix(in srgb, #c9a14a 55%, transparent);
+  border-radius: 1rem;
+  background: color-mix(in srgb, #c9a14a 10%, transparent);
+  color: inherit;
+}
+
+.load-error p {
+  flex: 1 1 16rem;
+  margin: 0;
+  line-height: 1.45;
+}
+
+.load-error button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.75rem;
+  padding: 0.55rem 1.1rem;
+  border: 1px solid #f6d98e;
+  border-radius: 999px;
+  color: #351012;
+  background: linear-gradient(135deg, #f7dfa0, #d9a94b);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.load-error button:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+.load-error--compact {
+  padding: 0.65rem 0.9rem;
+}
+
+[role="button"][tabindex="0"]:focus-visible {
+  outline: 3px solid #d9a94b;
+  outline-offset: 3px;
+}

@@ -61,3 +61,10 @@ test("telas da mentorada não mostram error.message cru", () => {
     );
   }
 });
+
+test("agenda da mentorada mostra erro com Tentar novamente, não lista vazia", () => {
+  const source = readFileSync("src/components/rise-ops.tsx", "utf8");
+  const mentee = source.slice(source.indexOf("export function MenteeMeetings"));
+  const block = mentee.slice(0, mentee.indexOf("Nenhum encontro agendado ainda"));
+  assert.match(block, /meetingsQuery\.isError \? \(\s*<LoadError/);
+});

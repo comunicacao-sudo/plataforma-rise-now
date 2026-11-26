@@ -56,6 +56,7 @@ import {
   Rise90StaffContent,
 } from "@/components/rise-extras";
 import { userErrorMessage } from "@/lib/user-error";
+import { LoadError } from "@/components/load-error";
 const JourneyAdmin = deferredView<
   import("react").ComponentProps<typeof import("@/components/journey-admin").JourneyAdmin> & object
 >(() => import("@/components/journey-admin").then((module) => ({ default: module.JourneyAdmin })));
@@ -279,7 +280,8 @@ function MeetingCard({
 /* ---------- mentee ---------- */
 
 export function MenteeMeetings() {
-  const { data = [], isLoading } = useMeetings();
+  const meetingsQuery = useMeetings();
+  const { data = [], isLoading } = meetingsQuery;
   const now = Date.now();
   const upcoming = data.filter((m) => endOf(m) >= now);
   const past = data.filter((m) => endOf(m) < now).reverse();
@@ -289,10 +291,17 @@ export function MenteeMeetings() {
       <div className="section-heading">
         <div>
           <h2>Próximos encontros</h2>
-          <p>Clique para entrar direto na sala do Google Meet.</p>
+          <p>Toque no encontro para entrar direto na sala do Google Meet.</p>
         </div>
       </div>
-      {upcoming.length ? (
+      {meetingsQuery.isError ? (
+        <LoadError
+          error={meetingsQuery.error}
+          what="seus encontros"
+          retrying={meetingsQuery.isFetching}
+          onRetry={() => void meetingsQuery.refetch()}
+        />
+      ) : upcoming.length ? (
         <div className="ops-list">
           {upcoming.map((m) => (
             <MeetingCard key={m.id} m={m} showMaterials />
@@ -898,7 +907,8 @@ function RecordingEditor({ m, onDone }: { m: MeetingRow; onDone: () => void }) {
 
 function StaffAgenda() {
   const qc = useQueryClient();
-  const { data = [] } = useMeetings();
+  const meetingsQuery = useMeetings();
+  const { data = [] } = meetingsQuery;
   const { data: dir } = useDirectory();
   const cancelFn = useServerFn(cancelMeeting);
   const [open, setOpen] = useState(false);
@@ -991,7 +1001,14 @@ function StaffAgenda() {
             <h2>Próximos encontros</h2>
           </div>
         </div>
-        {upcoming.length ? (
+        {meetingsQuery.isError ? (
+          <LoadError
+            error={meetingsQuery.error}
+            what="a agenda"
+            retrying={meetingsQuery.isFetching}
+            onRetry={() => void meetingsQuery.refetch()}
+          />
+        ) : upcoming.length ? (
           <div className="ops-list">
             {upcoming.map((m) => (
               <MeetingCard key={m.id} m={m} actions={actions(m)} />
@@ -1324,7 +1341,19 @@ function ReviewPanel() {
             {rows.map((s) => {
               const e = byEnrollment.get(s.enrollment_id);
               return (
-                <article key={s.id} className="ops-sub-row" onClick={() => setOpen(s)}>
+                <article
+                  key={s.id}
+                  className="ops-sub-row"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setOpen(s)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      setOpen(s);
+                    }
+                  }}
+                >
                   <span className="profile-avatar">
                     {(e?.name ?? "?")
                       .split(" ")
@@ -2444,8 +2473,19 @@ function MembersPanel({ mode }: { mode: "students" | "access" }) {
 /* ---------- overview ---------- */
 
 function StaffOverview({ onView }: { onView: (v: StaffView) => void }) {
-  const { data: dir } = useDirectory();
-  const { data: meetings = [] } = useMeetings();
+  const directoryQuery = useDirectory();
+  const meetingsQuery = useMeetings();
+  const dir = directoryQuery.data;
+  const meetings = meetingsQuery.data ?? [];
+  const loadFailure = directoryQuery.error ?? meetingsQuery.error;
+  function openMentee(id: string) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("view", "alunas");
+    url.searchParams.set("mentee", id);
+    url.searchParams.set("tab", "visao-geral");
+    window.history.pushState({}, "", url);
+    onView("alunas");
+  }
   const upcoming = meetings.filter((m) => endOf(m) >= Date.now());
   return (
     <main className="inner-page">
@@ -2454,20 +2494,61 @@ function StaffOverview({ onView }: { onView: (v: StaffView) => void }) {
         title="Gestão da RISE NOW"
         copy="Jornadas, agenda e acessos em um só lugar."
       />
+      {loadFailure ? (
+        <section className="page-width">
+          <LoadError
+            error={loadFailure}
+            what="os números do painel"
+            retrying={directoryQuery.isFetching || meetingsQuery.isFetching}
+            onRetry={() => {
+              void directoryQuery.refetch();
+              void meetingsQuery.refetch();
+            }}
+          />
+        </section>
+      ) : null}
       <section className="mentor-stats page-width">
-        <article onClick={() => onView("alunas")}>
+        <article
+          role="button"
+          tabIndex={0}
+          onClick={() => onView("alunas")}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              onView("alunas");
+            }
+          }}
+        >
           <UsersRound size={23} />
           <span>Matrículas ativas</span>
-          <strong>
-            {dir?.enrollments.filter((e) => e.status === "ativa").length ?? "A definir"}
-          </strong>
+          <strong>{dir?.enrollments.filter((e) => e.status === "ativa").length ?? "—"}</strong>
         </article>
-        <article onClick={() => onView("agenda")}>
+        <article
+          role="button"
+          tabIndex={0}
+          onClick={() => onView("agenda")}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              onView("agenda");
+            }
+          }}
+        >
           <CalendarDays size={23} />
           <span>Próximos encontros</span>
           <strong>{upcoming.length}</strong>
         </article>
-        <article onClick={() => onView("gestao-jornada")}>
+        <article
+          role="button"
+          tabIndex={0}
+          onClick={() => onView("gestao-jornada")}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              onView("gestao-jornada");
+            }
+          }}
+        >
           <Route size={23} />
           <span>Jornada e conclusões</span>
           <strong aria-hidden="true">→</strong>
@@ -2493,13 +2574,15 @@ function StaffOverview({ onView }: { onView: (v: StaffView) => void }) {
           {dir?.enrollments.map((e) => (
             <article
               key={e.id}
-              onClick={() => {
-                const url = new URL(window.location.href);
-                url.searchParams.set("view", "alunas");
-                url.searchParams.set("mentee", e.id);
-                url.searchParams.set("tab", "visao-geral");
-                window.history.pushState({}, "", url);
-                onView("alunas");
+              role="button"
+              tabIndex={0}
+              aria-label={`Abrir perfil de ${e.name}`}
+              onClick={() => openMentee(e.id)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  openMentee(e.id);
+                }
               }}
             >
               <Avatar name={e.name} url={e.avatarUrl} size={48} />
