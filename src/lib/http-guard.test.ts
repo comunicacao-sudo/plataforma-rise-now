@@ -32,3 +32,15 @@ test("erro interno do banco não chega à tela; mensagem da RISE chega", () => {
     "Você não tem permissão para acessar este conteúdo.",
   );
 });
+
+test("LGPD: a participante retira sozinha a autorização de WhatsApp (F6)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const backend = readFileSync("supabase/functions/rise-backend/index.ts", "utf8");
+  const fn = backend.slice(backend.indexOf("async function myWhatsAppConsent"));
+  const body = fn.slice(0, fn.indexOf("\nasync function ", 10));
+  assert.match(body, /\.eq\("user_id", c\.userId\)/);
+  assert.match(body, /authorized: false/);
+  assert.doesNotMatch(body, /authorized: true/); // só retira, nunca autoriza
+  const ui = readFileSync("src/components/rise-extras.tsx", "utf8");
+  assert.match(ui, /role === "mentee" \? <WhatsAppConsentControl \/> : null/);
+});

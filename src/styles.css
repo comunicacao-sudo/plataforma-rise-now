@@ -14125,3 +14125,31 @@ button.journey-resume:hover {
   font-size: 0.88rem;
   line-height: 1.4;
 }
+
+/* Onda 3.2 (LGPD): retirar autorização de WhatsApp no perfil. */
+.x-consent {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+.x-consent p {
+  margin: 0;
+}
+.x-consent .x-link {
+  justify-self: start;
+  min-height: 2.75rem;
+  padding: 0.4rem 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.x-consent__confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}

@@ -18,3 +18,13 @@ export type MentorDirectory = {
 export const getMentorDirectory = createEdgeFunction<undefined, MentorDirectory>(
   "getMentorDirectory",
 );
+
+/** LGPD: a própria pessoa consulta e retira a autorização de WhatsApp. */
+export const getMyWhatsAppConsent = createEdgeFunction<
+  undefined,
+  { authorized: boolean; recordedAt: string | null }
+>("getMyWhatsAppConsent");
+export const revokeMyWhatsAppConsent = createEdgeFunction<
+  undefined,
+  { authorized: boolean; recordedAt: string | null }
+>("revokeMyWhatsAppConsent");

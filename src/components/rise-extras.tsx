@@ -24,7 +24,11 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { supabase } from "@/integrations/supabase/client";
 import { SectionHero } from "@/components/section-hero";
-import { getMentorDirectory } from "@/lib/mentor-directory.functions";
+import {
+  getMentorDirectory,
+  getMyWhatsAppConsent,
+  revokeMyWhatsAppConsent,
+} from "@/lib/mentor-directory.functions";
 import { applyRiseTheme, normalizeRiseTheme } from "@/lib/theme";
 import { userErrorMessage } from "@/lib/user-error";
 
@@ -1469,6 +1473,73 @@ export function ContactButtons({ phone, email }: { phone?: string | null; email?
   );
 }
 
+/** LGPD (F6): a participante retira sozinha a autorização de mensagens no WhatsApp. */
+function WhatsAppConsentControl() {
+  const qc = useQueryClient();
+  const load = useServerFn(getMyWhatsAppConsent);
+  const revoke = useServerFn(revokeMyWhatsAppConsent);
+  const query = useQuery({ queryKey: ["my-whatsapp-consent"], queryFn: () => load() });
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  if (query.isLoading || query.isError) return null;
+  if (!query.data?.authorized)
+    return (
+      <p className="x-consent">
+        Mensagens da RISE no WhatsApp: <strong>desativadas</strong>. Para voltar a receber, fale com
+        a equipe.
+        {message ? <span role="status"> {message}</span> : null}
+      </p>
+    );
+  async function confirmRevoke() {
+    setBusy(true);
+    setMessage("");
+    try {
+      await revoke();
+      await qc.invalidateQueries({ queryKey: ["my-whatsapp-consent"] });
+      setMessage("Pronto: você não receberá mais mensagens da RISE no WhatsApp.");
+    } catch (error) {
+      setMessage(userErrorMessage(error, "Não foi possível retirar a autorização agora."));
+    } finally {
+      setBusy(false);
+      setConfirming(false);
+    }
+  }
+  return (
+    <div className="x-consent">
+      <p>
+        Você autorizou receber avisos da RISE no WhatsApp (lembretes de encontros e novas etapas).
+      </p>
+      {confirming ? (
+        <div className="x-consent__confirm" role="group" aria-label="Confirmar">
+          <span>Parar de receber mensagens no WhatsApp?</span>
+          <button
+            type="button"
+            className="button button--glass"
+            disabled={busy}
+            onClick={() => setConfirming(false)}
+          >
+            Manter
+          </button>
+          <button
+            type="button"
+            className="button button--primary"
+            disabled={busy}
+            onClick={() => void confirmRevoke()}
+          >
+            {busy ? "Salvando…" : "Sim, parar"}
+          </button>
+        </div>
+      ) : (
+        <button type="button" className="x-link" onClick={() => setConfirming(true)}>
+          Não quero mais receber mensagens no WhatsApp
+        </button>
+      )}
+      {message ? <span role="status">{message}</span> : null}
+    </div>
+  );
+}
+
 export function ProfileModal({
   role,
   onClose,
@@ -1731,6 +1802,7 @@ export function ProfileModal({
             </span>
             <input value={form.phone} onChange={set("phone")} placeholder="(11) 99999-9999" />
           </label>
+          {role === "mentee" ? <WhatsAppConsentControl /> : null}
           {role === "mentee" ? (
             <>
               <label className="ops-field">

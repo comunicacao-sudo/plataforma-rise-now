@@ -277,6 +277,44 @@ async function journeyProgressForDirectory(c: Context, enrollments: any[]) {
   }
 }
 
+/**
+ * LGPD (F6): a própria pessoa consulta e RETIRA a autorização de WhatsApp, sem depender
+ * da equipe. Só a própria conta, só para retirar; autorizar de novo continua com a equipe,
+ * que registra quando e como o consentimento foi dado.
+ */
+async function myWhatsAppConsent(c: Context, action: string) {
+  const { data: current, error } = await c.admin
+    .from("whatsapp_contact_permissions")
+    .select("phone, authorized, recorded_at")
+    .eq("user_id", c.userId)
+    .maybeSingle();
+  if (error) throw new Error("Não foi possível consultar sua autorização de WhatsApp.");
+  if (action === "getMyWhatsAppConsent")
+    return { authorized: current?.authorized === true, recordedAt: current?.recorded_at ?? null };
+  if (!current?.authorized) return { authorized: false, recordedAt: current?.recorded_at ?? null };
+  const now = new Date().toISOString();
+  const update = await c.admin
+    .from("whatsapp_contact_permissions")
+    .update({ authorized: false, recorded_by: c.userId, recorded_at: now })
+    .eq("user_id", c.userId);
+  if (update.error) throw new Error("Não foi possível retirar a autorização agora.");
+  await c.admin.from("whatsapp_contact_permission_history").insert({
+    user_id: c.userId,
+    phone: current.phone,
+    authorized: false,
+    recorded_by: c.userId,
+  });
+  await c.admin
+    .from("whatsapp_notifications")
+    .update({
+      status: "failed",
+      error_message: "Envio bloqueado: autorização de WhatsApp retirada pela pessoa.",
+    })
+    .eq("recipient_user_id", c.userId)
+    .eq("status", "pending");
+  return { authorized: false, recordedAt: now };
+}
+
 async function getDirectory(c: Context) {
   await requireStaff(c);
   const [mentorRoles, cohorts, phases, specialties, enrollments, allowed, authUsers, accessTrash] =
@@ -4997,7 +5035,7 @@ const groups = {
     "saveWhatsAppGroup",
     "testWhatsAppAutomation",
   ]),
-  profile: new Set(["getMentorDirectory"]),
+  profile: new Set(["getMentorDirectory", "getMyWhatsAppConsent", "revokeMyWhatsAppConsent"]),
 };
 
 Deno.serve(async (request: Request) =>
@@ -5014,6 +5052,8 @@ async function handleRequest(request: Request): Promise<Response> {
     const d = body?.data ?? {};
     let result: unknown;
     if (groups.protected.has(action)) result = await protectedAction(c, action, d);
+    else if (action === "getMyWhatsAppConsent" || action === "revokeMyWhatsAppConsent")
+      result = await myWhatsAppConsent(c, action);
     else if (groups.profile.has(action)) result = await getMentorDirectory(c);
     else if (groups.admin.has(action))
       result =
