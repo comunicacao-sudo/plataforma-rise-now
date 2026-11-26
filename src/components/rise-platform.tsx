@@ -911,8 +911,14 @@ function scrollToDeliverables() {
 }
 
 function JourneyDeliverablesSection({ trail }: { trail: Trail }) {
-  const items = trail.phases.map((p) => p.deliverable).filter(Boolean);
-  if (!items.length) return null;
+  // Só o que já foi liberado: entregas até o mês atual da participante.
+  const visible = {
+    ...trail,
+    phases: trail.phases.filter(
+      (p) => p.deliverable && p.deliverable.month <= (trail.currentMonth ?? 1),
+    ),
+  };
+  if (!visible.phases.length) return null;
   return (
     <section
       id="minhas-entregas"
@@ -927,7 +933,7 @@ function JourneyDeliverablesSection({ trail }: { trail: Trail }) {
           </p>
         </div>
       </div>
-      <TrailDeliverables trail={trail} />
+      <TrailDeliverables trail={visible} />
     </section>
   );
 }
