@@ -7,7 +7,8 @@ A plataforma contém informações pessoais, reflexões de carreira e materiais 
 - Não existe cadastro público.
 - E-mails são normalizados e precisam constar como aprovados antes da criação do usuário.
 - A função do usuário vem do banco; nunca é aceita como verdade a partir do navegador.
-- Row Level Security (RLS) limita cada mentorada aos próprios dados e cada mentora às mentoradas atribuídas.
+- Row Level Security (RLS) limita cada mentorada aos próprios dados.
+- Mentoras e administradoras formam uma equipe única (`is_admin() = is_staff()`): toda mentora vê o acompanhamento de todas as participantes, inclusive o mapeamento DISC e o telefone. É uma decisão da RISE NOW (Ana, 27/11/2026), para a mentoria funcionar em equipe. Quem participa não vê dados de outras pessoas.
 - Notas privadas não são expostas fora da visibilidade definida.
 - Arquivos ficam em bucket privado e usam o UUID da proprietária como primeiro segmento do caminho.
 - Alterações de convites e funções produzem registros de auditoria pelo banco.
