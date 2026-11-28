@@ -27,6 +27,9 @@ import {
   ShieldCheck,
   UsersRound,
   X,
+  Sun,
+  Map as MapIcon,
+  Target,
 } from "lucide-react";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
@@ -576,6 +579,39 @@ function Header({
           </button>
         ))}
       </nav>
+      {role === "mentee" ? (
+        // Onda 4: no celular, a navegação da mentorada fica no polegar (barra fixa embaixo).
+        <nav className="mentee-tabbar" aria-label="Navegação rápida">
+          {nav.map((item) => {
+            const Icon =
+              item.view === "inicio"
+                ? Sun
+                : item.view === "jornada"
+                  ? MapIcon
+                  : item.view === "agenda"
+                    ? CalendarDays
+                    : item.view === "rise90"
+                      ? Target
+                      : UsersRound;
+            const active = activeView === item.view;
+            return (
+              <button
+                key={item.view}
+                type="button"
+                className={active ? "is-active" : ""}
+                aria-current={active ? "page" : undefined}
+                onClick={() => {
+                  onView(item.view);
+                  setMenuOpen(false);
+                }}
+              >
+                <Icon size={22} aria-hidden="true" />
+                <span>{item.label === "Minha jornada" ? "Jornada" : item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      ) : null}
       <div className="header-actions">
         <NotificationBell
           onNavigate={(link) =>
