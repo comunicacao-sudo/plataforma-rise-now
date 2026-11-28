@@ -482,7 +482,10 @@ export function JourneyHub({
                       ) : null}
                     </span>
                     <span className="journey-step__side">
-                      <span className={`journey-pill is-${step.status}`}>{step.statusLabel}</span>
+                      {/* D7: "Disponível" + "Abrir" eram dois botões para a mesma coisa. */}
+                      {step.status === "available" && step.action ? null : (
+                        <span className={`journey-pill is-${step.status}`}>{step.statusLabel}</span>
+                      )}
                       {step.action ? (
                         <button
                           type="button"

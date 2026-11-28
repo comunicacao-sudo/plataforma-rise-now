@@ -1224,6 +1224,9 @@ export function JourneyContentLessonPage({
                       <CheckCircle2 size={30} />
                     </span>
                     <strong>Aula concluída</strong>
+                    <span className="lesson-ended__leaf">
+                      Uma folha nova se abriu na sua semente 🌱
+                    </span>
                     {nextVideo ? (
                       <p>
                         {countdown !== null ? `Próxima em ${countdown} s: ` : "A seguir: "}
@@ -1273,7 +1276,16 @@ export function JourneyContentLessonPage({
                 />
               </div>
             ) : null}
-            <nav className="lesson-mobile-tabs" aria-label="Seções da aula">
+            <nav
+              className="lesson-mobile-tabs"
+              aria-label="Seções da aula"
+              style={
+                {
+                  "--tab-index": ["resumo", "caderno", "materiais"].indexOf(mobileTab),
+                } as import("react").CSSProperties
+              }
+            >
+              <span className="lesson-mobile-tabs__pill" aria-hidden="true" />
               {(
                 [
                   ["resumo", questionnaireView ? "Questionário" : "Resumo"],

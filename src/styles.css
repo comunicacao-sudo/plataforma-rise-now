@@ -14735,3 +14735,139 @@ button.today-summary__card {
     padding-top: 8px;
   }
 }
+
+/* Onda 4 · parte 4: abas da aula com seletor que desliza; "uma folha nova se abriu". */
+.lesson-mobile-tabs__pill {
+  display: none;
+}
+@media (max-width: 820px) {
+  .lesson-mobile-tabs {
+    position: relative;
+    padding: 4px;
+    border: 1px solid var(--platform-line);
+    border-radius: 14px;
+    background: var(--platform-surface);
+  }
+  .lesson-mobile-tabs__pill {
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    left: 4px;
+    display: block;
+    width: calc((100% - 8px) / 3);
+    border-radius: 10px;
+    background: var(--platform-accent);
+    transform: translateX(calc(var(--tab-index, 0) * 100%));
+    transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .lesson-mobile-tabs button {
+    position: relative;
+    z-index: 1;
+    border-bottom: 0;
+    border-radius: 10px;
+    transition: color 0.25s;
+  }
+  .lesson-mobile-tabs button.is-active {
+    border-bottom-color: transparent;
+    color: var(--platform-on-accent, #0b2420);
+  }
+}
+.lesson-ended__leaf {
+  color: var(--platform-accent, #d7b07a);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lesson-ended {
+    animation: lesson-ended-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  .lesson-ended__leaf {
+    animation: lesson-ended-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) 0.25s both;
+  }
+}
+@keyframes lesson-ended-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lesson-mobile-tabs__pill {
+    transition: none;
+  }
+}
+
+/* Onda 4 · parte 4 (D7): um só sistema de selos, com cor e texto (nunca só cor). */
+.journey-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.journey-pill.is-done {
+  color: #cdeccf;
+  background: #21452c;
+}
+.journey-pill.is-done::before {
+  content: "✓";
+}
+.journey-pill.is-progress,
+.journey-pill.is-available,
+.journey-pill.is-todo {
+  color: #ffe3b0;
+  background: #5a4620;
+}
+.journey-pill.is-progress::before,
+.journey-pill.is-available::before,
+.journey-pill.is-todo::before {
+  content: "●";
+  font-size: 0.6rem;
+}
+.journey-pill.is-scheduled {
+  color: #d6e6ee;
+  background: #24404b;
+}
+.journey-pill.is-locked {
+  color: #c4d3da;
+  background: #22323a;
+}
+.platform-shell[data-theme="light"] .journey-pill.is-done {
+  color: #24532c;
+  background: #e3f1e4;
+}
+.platform-shell[data-theme="light"] .journey-pill.is-progress,
+.platform-shell[data-theme="light"] .journey-pill.is-available,
+.platform-shell[data-theme="light"] .journey-pill.is-todo {
+  color: #6b4a10;
+  background: #fbefd6;
+}
+.platform-shell[data-theme="light"] .journey-pill.is-scheduled {
+  color: #1f4553;
+  background: #e2eef3;
+}
+.platform-shell[data-theme="light"] .journey-pill.is-locked {
+  color: #45545b;
+  background: #eceff0;
+}
+/* Cartões do Início e da Jornada: leve elevação ao passar o mouse. */
+.journey-content-card > button,
+.journey-step,
+.journey-map__month {
+  transition:
+    transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 0.25s,
+    border-color 0.25s;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .journey-content-card > button:not(:disabled):hover,
+  .journey-step:hover,
+  .journey-map__month:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 14px 28px rgba(0, 0, 0, 0.22);
+  }
+}
