@@ -26,7 +26,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RecordedPlayer, type PlayerController } from "@/components/recorded-lessons";
 import { userErrorMessage } from "@/lib/user-error";
 import { queueNoteSave } from "@/lib/note-save-queue";
-import { stageMetaLabel } from "@/lib/journey-duration";
+import {
+  lessonMinutes,
+  sequencePosition,
+  sequenceProgressLabel,
+  stageMetaLabel,
+} from "@/lib/journey-duration";
+import { selectContinueItems } from "@/lib/journey-continue";
 const RiseAssessmentExperience = deferredView<
   import("react").ComponentProps<
     typeof import("@/components/rise-assessment").RiseAssessmentExperience
@@ -290,9 +296,16 @@ function ContentCard({
   );
 }
 
-export function ContinueJourneySection({ onOpen }: { onOpen: (item: JourneyContentItem) => void }) {
+export function ContinueJourneySection({
+  currentMonth,
+  onOpen,
+}: {
+  currentMonth?: number | null;
+  onOpen: (item: JourneyContentItem) => void;
+}) {
   const query = useJourneyContentLibrary(true);
-  const items = query.data?.items.slice(0, 4) ?? [];
+  // Mesma regra da Jornada: só o que falta, até o mês atual, pendências antigas primeiro.
+  const items = selectContinueItems(query.data?.items ?? [], currentMonth);
   if (!query.isLoading && !query.isError && !items.length) return null;
   return (
     <section
@@ -924,12 +937,14 @@ export function JourneyContentLessonPage({
   const goNextRef = useRef(goNext);
   goNextRef.current = goNext;
   const videoCount = sequence.length;
-  const doneCount = sequence.filter((entry) => entry.completed).length;
   const currentVideo = videoIndex >= 0 ? sequence[videoIndex] : undefined;
   const questionnaireView = !!item?.currentQuestionnaire;
   const sequenceHasQuestionnaires = !!item?.lessons?.some(
     (entry) => entry.kind === "questionnaire",
   );
+  // Mesma linguagem do cartão da Jornada: "Aula 1 de 13" conta só aulas.
+  const position = sequencePosition(sequence, currentId);
+  const shownMinutes = lessonMinutes(duration, item?.durationMinutes);
   const nextLabel = nextVideo
     ? nextVideo.kind === "questionnaire"
       ? "Próximo: questionário"
@@ -1068,16 +1083,16 @@ export function JourneyContentLessonPage({
           <div>
             <span className="eyebrow eyebrow--gold">
               {videoCount > 1 && videoIndex >= 0
-                ? `${questionnaireView ? "Questionário" : "Aula"} · ${videoIndex + 1} de ${videoCount}` +
+                ? `${questionnaireView ? "Questionário" : "Aula"} · ${position.index} de ${position.total}` +
                   (currentVideo?.module ? ` · ${currentVideo.module}` : ` · ${item.title}`)
                 : `Mês ${item.monthNumber} · ${item.pillarName}`}
             </span>
             <h1>{item.currentQuestionnaire?.title || item.videoTitle || item.title}</h1>
             <p>
               {item.responsibleName || "Mentoria RISE NOW"}
-              {!questionnaireView && item.durationMinutes ? (
+              {!questionnaireView && shownMinutes ? (
                 <>
-                  <i /> <Clock3 size={15} /> {item.durationMinutes} min
+                  <i /> <Clock3 size={15} /> {shownMinutes} min
                 </>
               ) : null}
               <i /> {questionnaireView ? "Questionário" : typeLabel(item)}
@@ -1131,10 +1146,7 @@ export function JourneyContentLessonPage({
               ))}
             </ol>
             <p>
-              <span>
-                {doneCount} de {videoCount}{" "}
-                {sequenceHasQuestionnaires ? "itens concluídos" : "aulas concluídas"} nesta etapa
-              </span>
+              <span>{sequenceProgressLabel(position)} nesta etapa</span>
               {[...new Set(sequence.map((entry) => entry.module).filter(Boolean))].length ? (
                 <span>
                   Módulos:{" "}

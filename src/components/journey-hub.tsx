@@ -16,7 +16,7 @@ import { SectionHero } from "@/components/section-hero";
 import { NextMeetingMini } from "@/components/rise-ops";
 import type { Trail, TrailLesson } from "@/components/rise-trail";
 import type { JourneyContentItem, JourneyResume, NotebookEntry } from "@/lib/content.functions";
-import { formatMinutes } from "@/lib/journey-duration";
+import { formatMinutes, lessonMinutes } from "@/lib/journey-duration";
 import {
   buildJourneyTimelineItems,
   isJourneyTimelineItemDisabled,
@@ -301,7 +301,10 @@ export function JourneyHub({
                 <strong>{resume.title}</strong>
                 <span>
                   Aula {resume.index} de {resume.total} · {resume.stageTitle}
-                  {resume.durationMinutes ? ` · ${resume.durationMinutes} min` : ""}
+                  {(() => {
+                    const minutes = lessonMinutes(resume.durationSeconds, resume.durationMinutes);
+                    return minutes ? ` · ${minutes} min` : "";
+                  })()}
                 </span>
                 <span className="button button--primary">
                   {resume.currentSeconds > 0

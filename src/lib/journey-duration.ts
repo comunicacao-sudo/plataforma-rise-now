@@ -32,3 +32,49 @@ export function stageMetaLabel(
   const single = formatMinutes(singleMinutes);
   return `${singleLabel}${single ? ` · ${single}` : ""}`;
 }
+
+/**
+ * Minutos mostrados para uma aula. A duração real do vídeo (em segundos) manda;
+ * a cadastrada é só o plano B. Arredonda para o minuto mais próximo, mínimo 1
+ * (um vídeo de 2:01 é "2 min", não "3 min").
+ */
+export function lessonMinutes(
+  realSeconds: number | null | undefined,
+  registeredMinutes: number | null | undefined,
+) {
+  if (realSeconds && Number.isFinite(realSeconds) && realSeconds > 0)
+    return Math.max(1, Math.round(realSeconds / 60));
+  return registeredMinutes && registeredMinutes > 0 ? registeredMinutes : null;
+}
+
+/**
+ * Posição na etapa com a mesma linguagem em todas as telas:
+ * aula conta só aulas ("Aula 1 de 13"); questionário conta só questionários.
+ */
+export function sequencePosition(
+  sequence: ReadonlyArray<{ id: string; kind: "video" | "questionnaire"; completed: boolean }>,
+  currentId: string | null | undefined,
+) {
+  const current = sequence.find((entry) => entry.id === currentId);
+  const kind = current?.kind ?? "video";
+  const sameKind = sequence.filter((entry) => entry.kind === kind);
+  const videos = sequence.filter((entry) => entry.kind === "video");
+  const quizzes = sequence.filter((entry) => entry.kind === "questionnaire");
+  return {
+    kind,
+    index: current ? sameKind.findIndex((entry) => entry.id === currentId) + 1 : 0,
+    total: sameKind.length,
+    videosDone: videos.filter((entry) => entry.completed).length,
+    videosTotal: videos.length,
+    quizzesDone: quizzes.filter((entry) => entry.completed).length,
+    quizzesTotal: quizzes.length,
+  };
+}
+
+/** "1 de 13 aulas concluídas" ou "1 de 13 aulas · 0 de 6 questionários concluídos". */
+export function sequenceProgressLabel(p: ReturnType<typeof sequencePosition>) {
+  const aulas = `${p.videosDone} de ${p.videosTotal} ${p.videosTotal === 1 ? "aula" : "aulas"}`;
+  if (!p.quizzesTotal) return `${aulas} ${p.videosTotal === 1 ? "concluída" : "concluídas"}`;
+  const quiz = `${p.quizzesDone} de ${p.quizzesTotal} ${p.quizzesTotal === 1 ? "questionário" : "questionários"}`;
+  return `${aulas} · ${quiz} concluídos`;
+}

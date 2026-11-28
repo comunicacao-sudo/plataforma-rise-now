@@ -277,6 +277,25 @@ function StepForm({
               ))}
             </select>
           </label>
+          <label>
+            <span>Duração prevista (min)</span>
+            <input
+              type="number"
+              min={1}
+              max={1440}
+              inputMode="numeric"
+              value={step.durationMinutes ?? ""}
+              onChange={(e) =>
+                update(
+                  "durationMinutes",
+                  e.target.value === ""
+                    ? null
+                    : Math.max(1, Math.min(1440, Number(e.target.value))),
+                )
+              }
+              placeholder="Ex.: 90"
+            />
+          </label>
         </fieldset>
 
         <fieldset className="journey-cover-fieldset">

@@ -2039,7 +2039,33 @@ async function contentAction(c: Context, action: string, d: any) {
       await notifyStageCompleted(saved.enrollmentId, c.userId, saved.stepKey);
     return { completed: saved?.completed === true };
   }
-  if (action === "getJourneyContentLibrary") return loadLibrary(c);
+  if (action === "getJourneyContentLibrary") {
+    const library = await loadLibrary(c);
+    // Mapeamento respondido fora da etapa (por "Meu mapeamento") não marcava a etapa.
+    // Corrige aqui, uma vez, para quem já respondeu.
+    const pending = (library?.items ?? []).filter(
+      (item: any) => item.resourceType === "rise_assessment" && !item.completed,
+    );
+    if (library?.enrollmentId && pending.length) {
+      const { data: done } = await c.admin
+        .from("assessment_attempts")
+        .select("id")
+        .eq("enrollment_id", library.enrollmentId)
+        .eq("mentee_id", c.userId)
+        .eq("status", "completed")
+        .limit(1)
+        .maybeSingle();
+      if (done) {
+        await markAssessmentSteps(
+          c,
+          library.enrollmentId,
+          pending.map((item: any) => item.stepKey),
+        );
+        for (const item of pending) item.completed = true;
+      }
+    }
+    return library;
+  }
 
   if (action === "inspectStageVideo") {
     await requireStaff(c);
@@ -2705,6 +2731,44 @@ async function completeAutomaticStep(
   });
   if (error) throw new Error(error.message);
   return data === true;
+}
+
+/** Marca como concluídas as etapas do mapeamento comportamental e avisa a equipe. */
+async function markAssessmentSteps(
+  c: Context,
+  enrollmentId: string,
+  stepKeys: string[],
+  now = new Date().toISOString(),
+) {
+  for (const stepKey of stepKeys) {
+    const writes = await Promise.all([
+      c.admin.from("journey_content_progress").upsert(
+        {
+          enrollment_id: enrollmentId,
+          user_id: c.userId,
+          step_key: stepKey,
+          current_seconds: 0,
+          completed: true,
+          completed_at: now,
+          updated_at: now,
+        },
+        { onConflict: "enrollment_id,step_key" },
+      ),
+      c.admin.from("journey_step_progress").upsert(
+        {
+          enrollment_id: enrollmentId,
+          step_key: stepKey,
+          status: "completed",
+          completed_at: now,
+          confirmation_source: "assessment_system",
+          updated_at: now,
+        },
+        { onConflict: "enrollment_id,step_key" },
+      ),
+    ]);
+    for (const write of writes) if (write.error) throw new Error(write.error.message);
+    await notifyStageCompleted(enrollmentId, c.userId, stepKey);
+  }
 }
 
 async function ownEnrollment(c: Context) {
@@ -3387,35 +3451,13 @@ async function assessmentAction(c: Context, action: string, d: any) {
           })
           .eq("id", d.attemptId);
     if (ue) throw new Error(ue.message);
-    if (d.stepKey) {
-      const writes = await Promise.all([
-        c.admin.from("journey_content_progress").upsert(
-          {
-            enrollment_id: attempt.enrollment_id,
-            user_id: c.userId,
-            step_key: d.stepKey,
-            current_seconds: 0,
-            completed: true,
-            completed_at: now,
-            updated_at: now,
-          },
-          { onConflict: "enrollment_id,step_key" },
-        ),
-        c.admin.from("journey_step_progress").upsert(
-          {
-            enrollment_id: attempt.enrollment_id,
-            step_key: d.stepKey,
-            status: "completed",
-            completed_at: now,
-            confirmation_source: "assessment_system",
-            updated_at: now,
-          },
-          { onConflict: "enrollment_id,step_key" },
-        ),
-      ]);
-      for (const write of writes) if (write.error) throw new Error(write.error.message);
-      await notifyStageCompleted(attempt.enrollment_id, c.userId, d.stepKey);
-    }
+    // Respondido pela etapa ou por "Meu mapeamento": a etapa do mapeamento conclui igual.
+    const assessmentSteps = d.stepKey
+      ? [String(d.stepKey)]
+      : ((await loadLibrary(c, false))?.items ?? [])
+          .filter((item: any) => item.resourceType === "rise_assessment" && !item.completed)
+          .map((item: any) => item.stepKey);
+    await markAssessmentSteps(c, attempt.enrollment_id, assessmentSteps, now);
     await queueAssessmentAISafely(attempt.id, result);
     return publicAssessment(
       result,
@@ -3976,6 +4018,14 @@ async function googleAction(c: Context, action: string, d: any) {
       .lt("scheduled_at", endsAt.toISOString())
       .order("scheduled_at");
     if (error) throw new Error(error.message);
+    // Encontro criado pela RISE também existe no Google Agenda de quem marcou. Sem este filtro,
+    // a agenda da equipe mostrava o mesmo encontro duas vezes ("RISE NOW · Aula 1" e "Aula 1").
+    const riseGoogleIds = new Set(
+      (meetings ?? []).map((meeting: any) => meeting.google_event_id).filter(Boolean),
+    );
+    googleEvents = googleEvents.filter(
+      (event: any) => !riseGoogleIds.has(String(event.id).replace(/^google:/, "")),
+    );
     const riseEvents = (meetings ?? [])
       .map((meeting: any) => ({
         id: `rise:${meeting.id}`,

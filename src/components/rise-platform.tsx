@@ -69,6 +69,7 @@ const RiseCalendar = deferredView<
   import("react").ComponentProps<typeof import("@/components/rise-calendar").RiseCalendar> & object
 >(() => import("@/components/rise-calendar").then((module) => ({ default: module.RiseCalendar })));
 import { NextStepHero } from "@/components/journey-next-step";
+import { pendingMonthLabel } from "@/lib/journey-continue";
 import { RecordedLessonPage } from "@/components/recorded-lessons";
 import {
   ContinueJourneySection,
@@ -790,6 +791,10 @@ function HomeView({
     enabled: needsBookingLookup(nextStepQuery.data),
     staleTime: 60_000,
   });
+  const homeLibrary = useJourneyContentLibrary(true);
+  const highlightedMonth = homeLibrary.data?.items.find(
+    (item) => item.stepKey === nextStepQuery.data?.stepKey,
+  )?.monthNumber;
   const highlightedStep = nextStepQuery.isError
     ? ({ state: "error" } satisfies NextJourneyStep)
     : nextStepQuery.data
@@ -876,10 +881,14 @@ function HomeView({
           step={highlightedStep}
           onAction={() => void openHighlightedStep()}
           busy={nextStepQuery.isPending}
+          pendingLabel={pendingMonthLabel(highlightedMonth, trail.currentMonth)}
         />
       )}
       <div className="dashboard-body">
-        <ContinueJourneySection onOpen={(item) => onOpenContent(item.stepKey)} />
+        <ContinueJourneySection
+          currentMonth={trail.currentMonth}
+          onOpen={(item) => onOpenContent(item.stepKey)}
+        />
         <NextMovementSection
           currentMonth={trail.currentMonth}
           onOpen={(item) => onOpenContent(item.stepKey)}

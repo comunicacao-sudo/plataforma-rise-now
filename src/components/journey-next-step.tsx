@@ -61,11 +61,14 @@ export function NextStepHero({
   onAction,
   busy = false,
   preview = false,
+  pendingLabel = null,
 }: {
   step: NextJourneyStep;
   onAction?: () => void;
   busy?: boolean;
   preview?: boolean;
+  /** "Pendente do Mês N" quando a próxima pendência é de um mês que já passou. */
+  pendingLabel?: string | null;
 }) {
   if (step.state === "complete") {
     return (
@@ -157,6 +160,9 @@ export function NextStepHero({
         <div className="next-step-hero__copy">
           <span className="next-step-hero__eyebrow">
             {preview ? "Visualização prévia" : (step.pillarName ?? "Sua jornada")}
+            {pendingLabel && !preview ? (
+              <span className="next-step-hero__pending"> · {pendingLabel}</span>
+            ) : null}
           </span>
           <h1 className={!hasImpactCopy ? "next-step-hero__title-fallback" : undefined}>
             {hasImpactCopy ? (

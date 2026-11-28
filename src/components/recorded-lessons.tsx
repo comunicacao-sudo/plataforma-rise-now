@@ -1,3 +1,4 @@
+import { resumeSeekTarget } from "@/lib/resume-seek";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { getProtectedDrivePlayback } from "@/lib/content.functions";
@@ -135,8 +136,23 @@ export function RecordedPlayer({
   const ended = useRef(onEnded);
   const time = useRef(onTime);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  // Vira true no primeiro play: a partir daí o ponto salvo não puxa mais o vídeo.
+  const userStarted = useRef(false);
   ended.current = onEnded;
   time.current = onTime;
+
+  // O ponto salvo ("Continuar de 00:32") pode chegar depois que o vídeo carregou.
+  useEffect(() => {
+    const el = video.current;
+    if (embed.type !== "video" || !el || el.readyState < 1) return;
+    const target = resumeSeekTarget({
+      initialTime,
+      currentTime: el.currentTime,
+      duration: el.duration,
+      userStarted: userStarted.current,
+    });
+    if (target !== null) el.currentTime = target;
+  }, [initialTime, embed.type]);
 
   useEffect(() => {
     const canSeek = embed.type !== "frame" && embed.type !== "drive" && embed.type !== "invalid";
@@ -252,11 +268,17 @@ export function RecordedPlayer({
         preload="metadata"
         disableRemotePlayback
         onContextMenu={(event) => event.preventDefault()}
+        onPlay={() => {
+          userStarted.current = true;
+        }}
         onLoadedMetadata={(event) => {
-          event.currentTarget.currentTime = Math.min(
+          const target = resumeSeekTarget({
             initialTime,
-            event.currentTarget.duration || initialTime,
-          );
+            currentTime: event.currentTarget.currentTime,
+            duration: event.currentTarget.duration,
+            userStarted: userStarted.current,
+          });
+          if (target !== null) event.currentTarget.currentTime = target;
           if (Number.isFinite(event.currentTarget.duration) && event.currentTarget.duration > 0)
             onDuration?.(event.currentTarget.duration);
         }}
