@@ -18,7 +18,7 @@
 -- PRÉVIA (rodar ANTES, só leitura) — lista o que o passo 3 vai remover:
 --   select n.user_id, n.title, n.body, n.created_at
 --   from public.notifications n
---   where n.type = 'meeting' and not exists (
+--   where n.type = 'meeting' and n.title like 'Novo encontro: %' and not exists (
 --     select 1 from public.meetings m
 --     where m.deleted_at is null
 --       and n.title = 'Novo encontro: ' || m.title
@@ -84,7 +84,8 @@ update public.notifications n
     and n.body = to_char(m.scheduled_at at time zone 'America/Sao_Paulo', 'DD/MM "às" HH24:MI');
 
 delete from public.notifications n
-  where n.type = 'meeting' and n.meeting_id is null;
+  where n.type = 'meeting' and n.meeting_id is null
+    and n.title like 'Novo encontro: %'; -- 'Você foi indicada para: …' (aviso da mentora) fica
 
 -- Mesmo endurecimento das demais funções de gatilho (0019): só o sistema executa.
 revoke execute on function public.on_meeting_cancelled() from public, anon, authenticated;
