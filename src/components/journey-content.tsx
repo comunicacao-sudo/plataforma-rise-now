@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "@/components/loading-skeleton";
 import { retainPlaybackUrl } from "@/lib/playback-cache";
 import { useAppUpdateGuard } from "@/hooks/use-app-update-guard";
 import { usesBehavioralAssessment } from "@/lib/journey-navigation";
@@ -330,7 +331,7 @@ export function ContinueJourneySection({
           </button>
         </div>
       ) : query.isLoading ? (
-        <div className="journey-content-loading">Carregando suas próximas etapas…</div>
+        <LoadingSkeleton variant="cards" label="Carregando suas próximas etapas…" />
       ) : (
         <div className="continue-journey__grid">
           {items.map((item) => (
@@ -366,7 +367,7 @@ export function NextMovementSection({
         </div>
       </div>
       {query.isLoading ? (
-        <div className="journey-content-loading">Carregando a próxima etapa…</div>
+        <LoadingSkeleton variant="cards" label="Carregando a próxima etapa…" />
       ) : (
         <div className="continue-journey__grid">
           {items.map((item) => (

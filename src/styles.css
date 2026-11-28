@@ -14239,3 +14239,95 @@ button.journey-resume:hover {
   margin-top: 2px;
   accent-color: #d7b07a;
 }
+
+/* Auditoria 3 · Onda 3 (F9): esqueletos no lugar de "Carregando…". */
+.rise-skeleton {
+  width: 100%;
+  padding: 24px 0;
+}
+.rise-skeleton--page {
+  max-width: 1270px;
+  margin: 0 auto;
+  padding: 48px 24px;
+}
+.rise-skeleton__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.rise-skeleton__hero {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 40px;
+}
+.rise-skeleton__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+}
+.rise-skeleton__card {
+  display: grid;
+  gap: 12px;
+  min-height: 132px;
+  padding: 18px;
+  border: 1px solid rgba(215, 176, 122, 0.14);
+  border-radius: 16px;
+  background: rgba(36, 74, 69, 0.55);
+}
+.rise-skeleton__line {
+  display: block;
+  height: 14px;
+  border-radius: 8px;
+  background: linear-gradient(
+    90deg,
+    rgba(232, 222, 208, 0.08) 0%,
+    rgba(232, 222, 208, 0.18) 50%,
+    rgba(232, 222, 208, 0.08) 100%
+  );
+  background-size: 200% 100%;
+  animation: rise-skeleton-shimmer 1.4s ease-in-out infinite;
+}
+.rise-skeleton__line--eyebrow {
+  width: 38%;
+  height: 11px;
+}
+.rise-skeleton__line--short {
+  width: 55%;
+}
+.rise-skeleton__line--title {
+  width: min(620px, 90%);
+  height: 34px;
+}
+.rise-skeleton__line--title-short {
+  width: min(420px, 70%);
+  height: 34px;
+}
+.rise-skeleton__line--button {
+  width: 220px;
+  height: 52px;
+  border-radius: 999px;
+}
+@keyframes rise-skeleton-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rise-skeleton__line {
+    animation: none;
+  }
+}
+.platform-shell[data-theme="light"] .rise-skeleton__card {
+  border-color: rgba(38, 49, 47, 0.12);
+  background: #f1ede6;
+}
+.platform-shell[data-theme="light"] .rise-skeleton__line {
+  background: linear-gradient(90deg, #e4ddd2 0%, #efe9e0 50%, #e4ddd2 100%);
+  background-size: 200% 100%;
+}

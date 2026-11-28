@@ -1,3 +1,4 @@
+import { LoadingSkeleton } from "@/components/loading-skeleton";
 import { PwaInstallButton } from "@/components/pwa-install-button";
 import { ProtectedOperationHost } from "@/components/protected-operation";
 import { deferredView } from "@/components/deferred-view";
@@ -1095,9 +1096,8 @@ function MenteeArea({
     );
   if (isLoading)
     return (
-      <main className="inner-page page-loading" aria-live="polite">
-        <RiseMark compact />
-        <span>Carregando sua jornada…</span>
+      <main className="inner-page">
+        <LoadingSkeleton variant="page" label="Carregando sua jornada…" count={3} />
       </main>
     );
   if (!trail || !trail.phases.length)
