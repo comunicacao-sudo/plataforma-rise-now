@@ -1,4 +1,5 @@
 // @ts-nocheck
+import { WHATSAPP_CONSENT_VERSION } from "../_shared/whatsapp-consent-text.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import {
   saveStageContentRecord,
@@ -292,10 +293,11 @@ async function journeyProgressForDirectory(c: Context, enrollments: any[]) {
 
 /**
  * LGPD (F6): a própria pessoa consulta e RETIRA a autorização de WhatsApp, sem depender
- * da equipe. Só a própria conta, só para retirar; autorizar de novo continua com a equipe,
- * que registra quando e como o consentimento foi dado.
+ * da equipe. Auditoria 3 (F15, decisão da Ana 27/11): ela também pode VOLTAR a receber,
+ * aceitando o texto versionado (WHATSAPP_CONSENT_VERSION), só para o número que a equipe
+ * já tinha registrado. A prova fica em `consents` (versão + data) e no histórico.
  */
-async function myWhatsAppConsent(c: Context, action: string) {
+async function myWhatsAppConsent(c: Context, action: string, d: any = {}) {
   const { data: current, error } = await c.admin
     .from("whatsapp_contact_permissions")
     .select("phone, authorized, recorded_at")
@@ -303,7 +305,44 @@ async function myWhatsAppConsent(c: Context, action: string) {
     .maybeSingle();
   if (error) throw new Error("Não foi possível consultar sua autorização de WhatsApp.");
   if (action === "getMyWhatsAppConsent")
-    return { authorized: current?.authorized === true, recordedAt: current?.recorded_at ?? null };
+    return {
+      authorized: current?.authorized === true,
+      recordedAt: current?.recorded_at ?? null,
+      phone: current?.phone ?? null,
+      consentVersion: WHATSAPP_CONSENT_VERSION,
+    };
+  if (action === "grantMyWhatsAppConsent") {
+    if (d?.version !== WHATSAPP_CONSENT_VERSION)
+      throw new Error("O texto da autorização mudou. Recarregue a página e leia de novo.");
+    if (current?.authorized) return { authorized: true, recordedAt: current.recorded_at ?? null };
+    if (!current?.phone)
+      throw new Error("Não há número de WhatsApp cadastrado. Fale com a equipe RISE.");
+    const grantedAt = new Date().toISOString();
+    const failure = new Error("Não foi possível registrar sua autorização agora. Tente novamente.");
+    // Ordem segura: primeiro a prova do consentimento, depois o histórico, por último a
+    // autorização em si. Se algo falhar, nada é enviado e a pessoa pode tentar de novo.
+    const proof = await c.admin.from("consents").insert({
+      user_id: c.userId,
+      kind: WHATSAPP_CONSENT_VERSION,
+      granted: true,
+      granted_at: grantedAt,
+    });
+    if (proof.error) throw failure;
+    const history = await c.admin.from("whatsapp_contact_permission_history").insert({
+      user_id: c.userId,
+      phone: current.phone,
+      authorized: true,
+      recorded_by: c.userId,
+    });
+    if (history.error) throw failure;
+    const update = await c.admin
+      .from("whatsapp_contact_permissions")
+      .update({ authorized: true, recorded_by: c.userId, recorded_at: grantedAt })
+      .eq("user_id", c.userId);
+    if (update.error) throw failure;
+    await audit(c, "whatsapp_consent_granted", c.userId, { version: WHATSAPP_CONSENT_VERSION });
+    return { authorized: true, recordedAt: grantedAt };
+  }
   if (!current?.authorized) return { authorized: false, recordedAt: current?.recorded_at ?? null };
   const now = new Date().toISOString();
   const failure = new Error("Não foi possível retirar a autorização agora. Tente novamente.");
@@ -5114,7 +5153,12 @@ const groups = {
     "saveWhatsAppGroup",
     "testWhatsAppAutomation",
   ]),
-  profile: new Set(["getMentorDirectory", "getMyWhatsAppConsent", "revokeMyWhatsAppConsent"]),
+  profile: new Set([
+    "getMentorDirectory",
+    "getMyWhatsAppConsent",
+    "revokeMyWhatsAppConsent",
+    "grantMyWhatsAppConsent",
+  ]),
 };
 
 Deno.serve(async (request: Request) =>
@@ -5131,8 +5175,12 @@ async function handleRequest(request: Request): Promise<Response> {
     const d = body?.data ?? {};
     let result: unknown;
     if (groups.protected.has(action)) result = await protectedAction(c, action, d);
-    else if (action === "getMyWhatsAppConsent" || action === "revokeMyWhatsAppConsent")
-      result = await myWhatsAppConsent(c, action);
+    else if (
+      action === "getMyWhatsAppConsent" ||
+      action === "revokeMyWhatsAppConsent" ||
+      action === "grantMyWhatsAppConsent"
+    )
+      result = await myWhatsAppConsent(c, action, d);
     else if (groups.profile.has(action)) result = await getMentorDirectory(c);
     else if (groups.admin.has(action))
       result =

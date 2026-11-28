@@ -787,6 +787,11 @@ function DeliverableEditor({
 
 export function TrailDeliverables({ trail }: { trail: Trail }) {
   const [open, setOpen] = useState<TrailDeliverable | null>(null);
+  // Ao abrir, leva a mentorada até o formulário (antes ele aparecia no fim da página, fora da vista).
+  const editorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (open) editorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [open]);
   const items = trail.phases.map((p) => p.deliverable).filter((d): d is TrailDeliverable => !!d);
   return (
     <>
@@ -809,13 +814,17 @@ export function TrailDeliverables({ trail }: { trail: Trail }) {
                 <strong>Retorno da sua mentora disponível.</strong> Abra a entrega para ler.
               </p>
             ) : null}
-            <button type="button" onClick={() => setOpen(item)}>
+            <button type="button" className="deliverable-card__open" onClick={() => setOpen(item)}>
               {item.feedback ? "Ver retorno" : "Abrir entrega"} <ChevronRight size={17} />
             </button>
           </article>
         ))}
       </section>
-      {open ? <DeliverableEditor item={open} trail={trail} onClose={() => setOpen(null)} /> : null}
+      {open ? (
+        <div ref={editorRef} className="deliverable-editor-anchor">
+          <DeliverableEditor item={open} trail={trail} onClose={() => setOpen(null)} />
+        </div>
+      ) : null}
     </>
   );
 }

@@ -507,6 +507,17 @@ function Header({
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  // Esc fecha o menu do celular e o menu do perfil (acessibilidade pelo teclado).
+  useEffect(() => {
+    if (!menuOpen && !profileOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setMenuOpen(false);
+      setProfileOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menuOpen, profileOpen]);
   const [editProfile, setEditProfile] = useState(false);
   const [assessmentOpen, setAssessmentOpen] = useState(false);
   const { data: me } = useMyProfile(true);

@@ -2541,7 +2541,6 @@ hr,
 .rise-calendar__nav h2 {
   margin: 0 0 0 0.55rem;
   font-size: 1.1rem;
-  text-transform: capitalize;
 }
 .rise-calendar__toolbar button,
 .rise-calendar__modes button {
@@ -4654,7 +4653,6 @@ hr,
   margin: 0;
   color: var(--muted-foreground);
   font-size: 0.88rem;
-  text-transform: capitalize;
 }
 .ops-meeting__actions {
   display: flex;
@@ -14187,4 +14185,57 @@ button.journey-resume:hover {
    :where() zera a especificidade — qualquer regra com classe continua mandando. */
 :where(.platform-shell) :where(small) {
   font-size: max(0.8125rem, 0.833em);
+}
+
+/* Auditoria 3 · Onda 3 (D5): avisos, menu do perfil e menu do celular na paleta verde,
+   com fundo sólido (antes: marrom quase preto #0f0809, e o título vazava por trás). */
+.platform-shell:not([data-theme="light"]) .x-bell__panel,
+.platform-shell:not([data-theme="light"]) .profile-dropdown {
+  border-color: rgba(215, 176, 122, 0.32);
+  background: #1a443d;
+}
+.platform-shell:not([data-theme="light"]) .x-bell__head {
+  border-color: rgba(215, 176, 122, 0.18);
+}
+@media (max-width: 820px) {
+  .platform-shell:not([data-theme="light"]) .main-nav {
+    border-color: rgba(215, 176, 122, 0.32);
+    background: #123630;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  }
+}
+
+/* Auditoria 3 · Onda 3 (F14): "Abrir entrega" com alvo de toque de 44 px. */
+.deliverable-card .deliverable-card__open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 1px solid rgba(215, 176, 122, 0.45);
+  border-radius: 12px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.deliverable-editor-anchor {
+  scroll-margin-top: 90px;
+}
+
+/* Auditoria 3 · Onda 3 (F15): aceite explícito para voltar a receber avisos no WhatsApp. */
+.x-consent__agree {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 8px 0 12px;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.x-consent__agree input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  accent-color: #d7b07a;
 }

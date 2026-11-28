@@ -22,9 +22,20 @@ export const getMentorDirectory = createEdgeFunction<undefined, MentorDirectory>
 /** LGPD: a própria pessoa consulta e retira a autorização de WhatsApp. */
 export const getMyWhatsAppConsent = createEdgeFunction<
   undefined,
-  { authorized: boolean; recordedAt: string | null }
+  {
+    authorized: boolean;
+    recordedAt: string | null;
+    phone?: string | null;
+    consentVersion?: string;
+  }
 >("getMyWhatsAppConsent");
 export const revokeMyWhatsAppConsent = createEdgeFunction<
   undefined,
   { authorized: boolean; recordedAt: string | null }
 >("revokeMyWhatsAppConsent");
+
+/** LGPD (Auditoria 3, F15): a própria pessoa volta a receber, aceitando o texto versionado. */
+export const grantMyWhatsAppConsent = createEdgeFunction<
+  { version: string },
+  { authorized: boolean; recordedAt: string | null }
+>("grantMyWhatsAppConsent");

@@ -1,3 +1,4 @@
+import { formatBrazilPhone } from "@/lib/phone-format";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { confirmProtectedOperation } from "@/lib/protected-dialog";
 import { TrashPanel } from "@/components/trash-panel";
@@ -27,8 +28,13 @@ import { SectionHero } from "@/components/section-hero";
 import {
   getMentorDirectory,
   getMyWhatsAppConsent,
+  grantMyWhatsAppConsent,
   revokeMyWhatsAppConsent,
 } from "@/lib/mentor-directory.functions";
+import {
+  WHATSAPP_CONSENT_VERSION,
+  whatsappConsentText,
+} from "../../supabase/functions/_shared/whatsapp-consent-text";
 import { applyRiseTheme, normalizeRiseTheme } from "@/lib/theme";
 import { userErrorMessage } from "@/lib/user-error";
 
@@ -1051,6 +1057,18 @@ type Notif = {
 export function NotificationBell({ onNavigate }: { onNavigate: (link: string) => void }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const bellButton = useRef<HTMLButtonElement>(null);
+  // Esc fecha os avisos e devolve o foco ao sino.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      bellButton.current?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
   const { data = [] } = useQuery({
     queryKey: ["notifications"],
     refetchInterval: 60_000,
@@ -1088,6 +1106,7 @@ export function NotificationBell({ onNavigate }: { onNavigate: (link: string) =>
   return (
     <div className="x-bell">
       <button
+        ref={bellButton}
         className="icon-button notification-button"
         type="button"
         aria-label="Notificações"
@@ -1464,8 +1483,13 @@ export function ContactButtons({ phone, email }: { phone?: string | null; email?
   return (
     <div className="x-contact">
       {phone ? (
-        <a href={waLink(phone)} target="_blank" rel="noreferrer">
-          WhatsApp · {phone}
+        <a
+          href={waLink(phone)}
+          target="_blank"
+          rel="noreferrer"
+          aria-label={`Chamar no WhatsApp: ${formatBrazilPhone(phone)}`}
+        >
+          Chamar no WhatsApp · {formatBrazilPhone(phone)}
         </a>
       ) : null}
       {email ? <a href={`mailto:${email}`}>{email}</a> : null}
@@ -1482,15 +1506,57 @@ function WhatsAppConsentControl() {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const grant = useServerFn(grantMyWhatsAppConsent);
+  const [agreed, setAgreed] = useState(false);
   if (query.isLoading || query.isError) return null;
-  if (!query.data?.authorized)
+  if (!query.data?.authorized) {
+    const phone = query.data?.phone ? formatBrazilPhone(query.data.phone) : null;
+    // Auditoria 3 (F15): voltar a receber pelo próprio perfil, com aceite explícito do texto.
+    async function confirmGrant() {
+      setBusy(true);
+      setMessage("");
+      try {
+        await grant({ data: { version: WHATSAPP_CONSENT_VERSION } });
+        await qc.invalidateQueries({ queryKey: ["my-whatsapp-consent"] });
+        setAgreed(false);
+        setMessage("Pronto: você voltará a receber os avisos da RISE no WhatsApp.");
+      } catch (error) {
+        setMessage(userErrorMessage(error, "Não foi possível registrar sua autorização agora."));
+      } finally {
+        setBusy(false);
+      }
+    }
     return (
-      <p className="x-consent">
-        Mensagens da RISE no WhatsApp: <strong>desativadas</strong>. Para voltar a receber, fale com
-        a equipe.
-        {message ? <span role="status"> {message}</span> : null}
-      </p>
+      <div className="x-consent">
+        <p>
+          Mensagens da RISE no WhatsApp: <strong>desativadas</strong>.
+        </p>
+        {phone ? (
+          <>
+            <label className="x-consent__agree">
+              <input
+                type="checkbox"
+                checked={agreed}
+                onChange={(event) => setAgreed(event.target.checked)}
+              />
+              <span>{whatsappConsentText(phone)}</span>
+            </label>
+            <button
+              type="button"
+              className="button button--glass"
+              disabled={!agreed || busy}
+              onClick={() => void confirmGrant()}
+            >
+              {busy ? "Salvando…" : "Voltar a receber"}
+            </button>
+          </>
+        ) : (
+          <p>Para voltar a receber, fale com a equipe RISE para cadastrar seu número.</p>
+        )}
+        {message ? <span role="status">{message}</span> : null}
+      </div>
     );
+  }
   async function confirmRevoke() {
     setBusy(true);
     setMessage("");

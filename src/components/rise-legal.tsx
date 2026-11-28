@@ -2,14 +2,19 @@ import type { ReactNode } from "react";
 
 const supportEmail = "ana@pamarisdigital.com";
 
-export function LegalFooterLinks() {
+/** `withInstall={false}` onde a tela já tem o botão "Instalar aplicativo" (ex.: entrada). */
+export function LegalFooterLinks({ withInstall = true }: { withInstall?: boolean }) {
   return (
     <nav className="rise-legal-links" aria-label="Documentos e informações legais da RISE Now">
       <a href="/politica-de-privacidade">Política de Privacidade</a>
       <span aria-hidden="true">·</span>
       <a href="/termos-de-uso">Termos de Uso</a>
-      <span aria-hidden="true">·</span>
-      <a href="/instalar">Instalar aplicativo</a>
+      {withInstall ? (
+        <>
+          <span aria-hidden="true">·</span>
+          <a href="/instalar">Instalar aplicativo</a>
+        </>
+      ) : null}
     </nav>
   );
 }

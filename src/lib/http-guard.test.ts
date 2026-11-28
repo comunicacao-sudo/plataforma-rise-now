@@ -40,9 +40,19 @@ test("LGPD: a participante retira sozinha a autorização de WhatsApp (F6)", asy
   const body = fn.slice(0, fn.indexOf("\nasync function ", 10));
   assert.match(body, /\.eq\("user_id", c\.userId\)/);
   assert.match(body, /authorized: false/);
-  assert.doesNotMatch(body, /authorized: true/); // só retira, nunca autoriza
+  // Auditoria 3 (F15, decisão da Ana 27/11): ela pode voltar a receber, mas só aceitando o
+  // texto versionado, com prova em `consents`, e só para o número que a equipe já registrou.
+  const grant = body.slice(body.indexOf('action === "grantMyWhatsAppConsent"'));
+  assert.match(grant, /d\?\.version !== WHATSAPP_CONSENT_VERSION/);
+  assert.match(grant, /if \(!current\?\.phone\)/);
+  assert.match(grant, /from\("consents"\)\.insert/);
+  assert.ok(
+    grant.indexOf('from("consents")') < grant.indexOf("authorized: true, recorded_by"),
+    "a prova do consentimento é gravada antes da autorização",
+  );
   const ui = readFileSync("src/components/rise-extras.tsx", "utf8");
   assert.match(ui, /role === "mentee" \? <WhatsAppConsentControl \/> : null/);
+  assert.match(ui, /disabled=\{!agreed \|\| busy\}/); // sem marcar "Li e autorizo", não envia
 });
 
 test("F1: a equipe não define mais a senha de outra conta pelo servidor", async () => {

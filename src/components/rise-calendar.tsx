@@ -1,3 +1,4 @@
+import { calendarPeriodTitle } from "@/lib/calendar-title";
 import { getMentorContentOverview } from "@/lib/content.functions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -58,14 +59,11 @@ function rangeFor(mode: CalendarMode, cursor: Date) {
 }
 
 function calendarTitle(mode: CalendarMode, cursor: Date) {
-  if (mode === "day")
-    return cursor.toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long" });
   if (mode === "week") {
     const start = startWeek(cursor);
-    const end = addDays(start, 6);
-    return `${start.toLocaleDateString("pt-BR", { day: "2-digit", month: "short" })} a ${end.toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "numeric" })}`;
+    return calendarPeriodTitle("week", start, addDays(start, 6));
   }
-  return cursor.toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+  return calendarPeriodTitle(mode === "day" ? "day" : "month", cursor);
 }
 
 function moveCursor(mode: CalendarMode, cursor: Date, direction: number) {
@@ -157,7 +155,8 @@ export function RiseCalendar({ compact = false }: { compact?: boolean }) {
           ))}
         </div>
       </header>
-      {!query.data?.googleConnected ? (
+      {/* Mentorada (compact): o convite opcional do Google já aparece acima, uma vez só. */}
+      {!compact && !query.data?.googleConnected ? (
         <p className="rise-calendar__notice">
           {query.data?.reconnectRequired
             ? "Reconecte o Google Agenda para carregar seus compromissos e proteger os horários ocupados."

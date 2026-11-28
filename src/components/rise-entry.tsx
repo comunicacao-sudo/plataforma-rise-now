@@ -168,7 +168,7 @@ function PublicLoginScreen({ onSignedIn }: { onSignedIn: () => void }) {
           )}
           <div className="login-panel__legal">
             <PwaInstallButton />
-            <LegalFooterLinks />
+            <LegalFooterLinks withInstall={false} />
           </div>
         </div>
       </section>

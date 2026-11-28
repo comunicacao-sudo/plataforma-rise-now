@@ -1,3 +1,4 @@
+import { capitalizeFirst, pillarName } from "@/lib/pillar-name";
 import { getMentorContentOverview } from "@/lib/content.functions";
 import { invalidateJourneyData } from "@/lib/journey-sync";
 import { confirmProtectedOperation } from "@/lib/protected-dialog";
@@ -217,12 +218,14 @@ function MeetingCard({
       <div className="ops-meeting__body">
         <span className="ops-meeting__meta">
           {m.kind === "individual" ? "Sessão 1:1" : "Encontro coletivo"}
-          {m.phase ? ` · Mês ${m.phase.month_number} · ${m.phase.pillar}` : ""}
+          {m.phase ? ` · Mês ${m.phase.month_number} · ${pillarName(m.phase.pillar)}` : ""}
           {live ? <em> · Acontecendo agora</em> : null}
         </span>
         <h3>{m.title}</h3>
         <p>
-          {start.toLocaleString("pt-BR", { weekday: "long", hour: "2-digit", minute: "2-digit" })}
+          {capitalizeFirst(
+            start.toLocaleString("pt-BR", { weekday: "long", hour: "2-digit", minute: "2-digit" }),
+          )}
           {m.mentor_name ? ` · ${m.mentor_name}` : ""}
         </p>
       </div>
@@ -471,6 +474,16 @@ export function GoogleCalendarCard({ audience = "staff" }: { audience?: "staff" 
     }
   }
 
+  const GOOGLE_LATER_KEY = "rise:google-optional-later-until";
+  const [googleOptionalHidden, setGoogleOptionalHidden] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return Number(window.localStorage.getItem(GOOGLE_LATER_KEY) ?? 0) > Date.now();
+  });
+  function hideGoogleOptional() {
+    window.localStorage.setItem(GOOGLE_LATER_KEY, String(Date.now() + 30 * 24 * 60 * 60 * 1000));
+    setGoogleOptionalHidden(true);
+  }
+
   async function disconnect() {
     setBusy(true);
     await disconnectFn();
@@ -481,7 +494,9 @@ export function GoogleCalendarCard({ audience = "staff" }: { audience?: "staff" 
 
   // Onda 2.8: para quem participa, o Google é opcional. Sem conexão (ou com conexão
   // vencida), vira uma linha discreta — nunca um alerta que parece obrigação.
+  // Auditoria 3 (F12): "Agora não" esconde a linha por 30 dias.
   if (audience === "mentee" && !isLoading && !data?.connected) {
+    if (googleOptionalHidden) return null;
     return (
       <p className="ops-google-optional">
         <CalendarDays size={16} aria-hidden="true" />
@@ -491,6 +506,13 @@ export function GoogleCalendarCard({ audience = "staff" }: { audience?: "staff" 
         </span>
         <button type="button" className="x-link" disabled={busy} onClick={() => void connect()}>
           {data?.reconnectRequired ? "Conectar de novo" : "Conectar"}
+        </button>
+        <button
+          type="button"
+          className="x-link ops-google-optional__later"
+          onClick={hideGoogleOptional}
+        >
+          Agora não
         </button>
         {msg ? <span className="form-message">{msg}</span> : null}
       </p>
