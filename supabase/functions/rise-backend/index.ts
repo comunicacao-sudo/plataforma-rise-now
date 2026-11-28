@@ -1245,7 +1245,7 @@ async function loadLibrary(
     .maybeSingle();
   if (error) throw new Error(error.message);
   if (!enrollment) return null;
-  const [pillarsResult, assignmentsResult, progressResult] = await Promise.all([
+  const [pillarsResult, assignmentsResult, progressResult, stepDoneResult] = await Promise.all([
     admin
       .from("journey_pillars")
       .select("id, name, position, current_published_version_id")
@@ -1260,9 +1260,17 @@ async function loadLibrary(
       .select("step_key, current_seconds, duration_seconds, completed")
       .eq("enrollment_id", enrollment.id)
       .eq("user_id", userId),
+    admin
+      .from("journey_step_progress")
+      .select("step_key")
+      .eq("enrollment_id", enrollment.id)
+      .eq("status", "completed"),
   ]);
-  for (const result of [pillarsResult, assignmentsResult, progressResult])
+  for (const result of [pillarsResult, assignmentsResult, progressResult, stepDoneResult])
     if (result.error) throw new Error(result.error.message);
+  // Etapa concluída na jornada (mentora, encontro, mapeamento) conta como concluída
+  // em todas as telas, mesmo sem progresso de conteúdo.
+  const stepDone = new Set((stepDoneResult.data ?? []).map((x: any) => String(x.step_key)));
   const pillars = pillarsResult.data;
   const assignments = assignmentsResult.data;
   const progress = progressResult.data;
@@ -1596,8 +1604,9 @@ async function loadLibrary(
             ) ||
             (videos.length === 1 &&
               stageVideo.source_revision === 1 &&
-              !!byStep.get(s.stable_key)?.completed)
-          : !!byStep.get(s.stable_key)?.completed,
+              !!byStep.get(s.stable_key)?.completed) ||
+            stepDone.has(s.stable_key)
+          : !!byStep.get(s.stable_key)?.completed || stepDone.has(s.stable_key),
         currentSeconds: state?.current_seconds ?? 0,
         durationSeconds: state?.duration_seconds ?? stageVideo?.duration_seconds ?? null,
       };

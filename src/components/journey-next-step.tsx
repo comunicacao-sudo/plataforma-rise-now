@@ -160,10 +160,10 @@ export function NextStepHero({
         <div className="next-step-hero__copy">
           <span className="next-step-hero__eyebrow">
             {preview ? "Visualização prévia" : (step.pillarName ?? "Sua jornada")}
-            {pendingLabel && !preview ? (
-              <span className="next-step-hero__pending"> · {pendingLabel}</span>
-            ) : null}
           </span>
+          {pendingLabel && !preview ? (
+            <span className="next-step-hero__pending">{pendingLabel}</span>
+          ) : null}
           <h1 className={!hasImpactCopy ? "next-step-hero__title-fallback" : undefined}>
             {hasImpactCopy ? (
               <>

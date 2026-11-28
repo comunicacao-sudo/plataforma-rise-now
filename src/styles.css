@@ -14153,3 +14153,24 @@ button.journey-resume:hover {
   align-items: center;
   gap: 0.5rem;
 }
+
+/* Auditoria 3 · Onda 1: selo "Pendente do Mês N" no destaque do Início. */
+.next-step-hero__pending {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  margin-bottom: 12px;
+  padding: 4px 12px;
+  border: 1px solid rgba(225, 185, 111, 0.55);
+  border-radius: 999px;
+  background: rgba(90, 70, 32, 0.55);
+  color: #ffe3b0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.platform-shell[data-theme="light"] .next-step-hero__pending {
+  border-color: #b8862f;
+  background: #fff3dc;
+  color: #5a3d0c;
+}
