@@ -1,3 +1,5 @@
+import { JourneySprout } from "@/components/journey-sprout";
+import { SPROUT_PHASE_LABEL, sproutStage } from "@/lib/sprout-stage";
 import {
   ArrowRight,
   CheckCircle2,
@@ -267,6 +269,32 @@ export function JourneyHub({
             />
             <span>{progress}% da jornada</span>
           </div>
+          {currentPhase ? (
+            <figure className="journey-hub__sprout">
+              <JourneySprout
+                stage={
+                  completed === allItems.length && allItems.length
+                    ? 4
+                    : sproutStage(
+                        pillarOf(currentPhase.month, currentPhase.pillar),
+                        currentPhase.month,
+                      )
+                }
+                size={190}
+                label={`A semente da sua jornada: ${SPROUT_PHASE_LABEL[sproutStage(pillarOf(currentPhase.month, currentPhase.pillar), currentPhase.month)].toLowerCase()}`}
+              />
+              <figcaption>
+                {
+                  SPROUT_PHASE_LABEL[
+                    sproutStage(
+                      pillarOf(currentPhase.month, currentPhase.pillar),
+                      currentPhase.month,
+                    )
+                  ]
+                }
+              </figcaption>
+            </figure>
+          ) : null}
         </section>
 
         <section className="journey-hub__next" aria-label="Seu próximo passo">
@@ -397,6 +425,11 @@ export function JourneyHub({
                   aria-pressed={phase.month === selectedMonth}
                   onClick={() => setSelectedMonth(phase.month)}
                 >
+                  <JourneySprout
+                    stage={sproutStage(pillarOf(phase.month, phase.pillar), phase.month)}
+                    size={56}
+                    animate={false}
+                  />
                   <small>Mês {phase.month}</small>
                   <strong>{pillarOf(phase.month, phase.pillar)}</strong>
                   <span className="journey-map__track">
