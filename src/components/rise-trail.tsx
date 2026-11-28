@@ -191,11 +191,17 @@ async function loadTrail(): Promise<Trail> {
   };
 }
 
-export function useTrail() {
+/**
+ * `paused`: com uma aula aberta, a trilha não se atualiza sozinha a cada 15 s
+ * (Auditoria 3, F10: no 4G, essas consultas competiam com o vídeo). Ela volta a
+ * atualizar ao sair da aula, ao voltar para a aba e ao reconectar.
+ */
+export function useTrail({ paused = false }: { paused?: boolean } = {}) {
   return useQuery({
     queryKey: ["trail"],
     queryFn: loadTrail,
     ...liveJourneyQueryOptions,
+    refetchInterval: paused ? false : liveJourneyQueryOptions.refetchInterval,
   });
 }
 

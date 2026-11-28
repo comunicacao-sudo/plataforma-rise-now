@@ -1028,8 +1028,6 @@ function MenteeArea({
   onView: (v: View) => void;
   userId: string;
 }) {
-  const { data: trail, isLoading, isError: trailFailed, refetch: retryTrail } = useTrail();
-  const journeyLibrary = useJourneyContentLibrary(true, true);
   const loadNext = useServerFn(getNextJourneyStep);
   const nextStepQuery = useQuery({
     queryKey: ["next-journey-step", userId],
@@ -1040,6 +1038,15 @@ function MenteeArea({
   const [lesson, setLesson] = useState<TrailLesson | null>(null);
   const [contentStepKey, setContentStepKey] = useState<string | null>(null);
   const [contentInitialId, setContentInitialId] = useState<string | null>(null);
+  // Aula aberta: nada se atualiza sozinho em segundo plano (Auditoria 3, F10).
+  const lessonOpen = !!lesson || !!contentStepKey;
+  const {
+    data: trail,
+    isLoading,
+    isError: trailFailed,
+    refetch: retryTrail,
+  } = useTrail({ paused: lessonOpen });
+  const journeyLibrary = useJourneyContentLibrary(true, !lessonOpen);
   const [libraryOpen, setLibraryOpen] = useState(false);
   function openJourneyContent(stepKey: string, contentId?: string | null) {
     setLesson(null);
