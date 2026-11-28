@@ -1,3 +1,4 @@
+import { TodaySummary } from "@/components/today-summary";
 import { LoadingSkeleton } from "@/components/loading-skeleton";
 import { PwaInstallButton } from "@/components/pwa-install-button";
 import { ProtectedOperationHost } from "@/components/protected-operation";
@@ -525,7 +526,7 @@ function Header({
   const nav: Array<{ label: string; view: View }> =
     role === "mentee"
       ? [
-          { label: "Início", view: "inicio" },
+          { label: "Hoje", view: "inicio" },
           { label: "Minha jornada", view: "jornada" },
           { label: "Agenda", view: "agenda" },
           { label: "RISE 90", view: "rise90" },
@@ -896,6 +897,7 @@ function HomeView({
           pendingLabel={pendingMonthLabel(highlightedMonth, trail.currentMonth)}
         />
       )}
+      <TodaySummary onAgenda={() => onView("agenda")} onJourney={() => onView("jornada")} />
       <div className="dashboard-body">
         <ContinueJourneySection
           currentMonth={trail.currentMonth}
