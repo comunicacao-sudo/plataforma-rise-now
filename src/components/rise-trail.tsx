@@ -643,6 +643,9 @@ function DeliverableEditor({
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  // Teste de uso (28/11): o envio pede confirmação e exige o texto da entrega.
+  const [confirming, setConfirming] = useState(false);
+  const canSend = content.trim().length > 0;
   const locked =
     item.status === "enviada" || item.status === "em_revisao" || item.status === "concluida";
 
@@ -676,7 +679,12 @@ function DeliverableEditor({
       );
       if (error) throw error;
       await qc.invalidateQueries({ queryKey: ["trail"] });
-      setMsg(status === "enviada" ? "Entrega enviada para a mentora." : "Rascunho salvo.");
+      setMsg(
+        status === "enviada"
+          ? "Entrega enviada para a mentora."
+          : `Rascunho salvo às ${new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}.`,
+      );
+      setConfirming(false);
       if (status === "enviada") onClose();
     } catch {
       setMsg("Não foi possível salvar. Tente novamente.");
@@ -717,8 +725,11 @@ function DeliverableEditor({
             {statusLabels[item.status]}
           </div>
           <label className="field">
-            <span>Seu texto</span>
+            <span>
+              Seu texto <em className="field-required">obrigatório para enviar</em>
+            </span>
             <textarea
+              aria-required="true"
               className="notebook"
               value={content}
               disabled={locked}
@@ -760,6 +771,18 @@ function DeliverableEditor({
             </div>
           ) : null}
           {msg ? <p className="form-message">{msg}</p> : null}
+          {!locked && !canSend ? (
+            <p className="form-hint">
+              Escreva a sua entrega para poder enviar. Você pode salvar o rascunho a qualquer
+              momento.
+            </p>
+          ) : null}
+          {!locked && confirming ? (
+            <p className="form-hint" role="status">
+              Depois de enviada, a entrega vai para a sua mentora e não pode mais ser editada.
+              Clique em "Confirmar envio".
+            </p>
+          ) : null}
           {locked ? (
             <div className="private-note">
               <LockKeyhole size={15} />
@@ -770,10 +793,10 @@ function DeliverableEditor({
               <button
                 className="button button--primary"
                 type="button"
-                disabled={busy}
-                onClick={() => void save("enviada")}
+                disabled={busy || !canSend}
+                onClick={() => (confirming ? void save("enviada") : setConfirming(true))}
               >
-                <Send size={17} /> Enviar entrega
+                <Send size={17} /> {confirming ? "Confirmar envio" : "Enviar entrega"}
               </button>
               <button
                 className="button button--glass"

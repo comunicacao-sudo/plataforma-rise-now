@@ -4,6 +4,7 @@ import { useJourneyContentLibrary } from "@/components/journey-content";
 import { JourneySprout } from "@/components/journey-sprout";
 import { NextMeetingMini } from "@/components/rise-ops";
 import { useMyProfile } from "@/components/rise-extras";
+import { statusLabels, type TrailDeliverable } from "@/components/rise-trail";
 import { SPROUT_PHASE_LABEL, sproutStage } from "@/lib/sprout-stage";
 
 /** "Bom dia" até 12h, "Boa tarde" até 18h, depois "Boa noite". */
@@ -42,13 +43,39 @@ function useCountUp(target: number, ms = 1100) {
 export function TodaySummary({
   onAgenda,
   onJourney,
+  onMentors,
+  onOpenLesson,
+  deliverable,
 }: {
   onAgenda: () => void;
   onJourney: () => void;
+  onMentors: () => void;
+  onOpenLesson: (stepKey: string, contentId?: string | null) => void;
+  deliverable: TrailDeliverable | null;
 }) {
   const { data: profile } = useMyProfile();
-  const firstName = (profile?.display_name || profile?.full_name || "").trim().split(/s+/)[0] ?? "";
+  const firstName =
+    (profile?.display_name || profile?.full_name || "").trim().split(/\s+/)[0] ?? "";
   const library = useJourneyContentLibrary(true);
+  const resume = library.data?.resume ?? null;
+  // Teste de uso (28/11): entregas ficavam 4 telas abaixo na Jornada.
+  const openDeliverables = () => {
+    onJourney();
+    // A Jornada carrega em partes: só rola quando a página parar de crescer.
+    let tries = 0;
+    let lastHeight = 0;
+    let stable = 0;
+    const seek = () => {
+      const target = document.getElementById("minhas-entregas");
+      const height = document.body.scrollHeight;
+      stable = target && height === lastHeight ? stable + 1 : 0;
+      lastHeight = height;
+      if (target && stable >= 3) target.scrollIntoView({ behavior: "smooth", block: "start" });
+      else if (tries++ < 60) window.setTimeout(seek, 200);
+      else target?.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+    window.setTimeout(seek, 200);
+  };
   const items = library.data?.items ?? [];
   const total = items.length;
   const done = items.filter((item) => item.completed).length;
@@ -83,6 +110,27 @@ export function TodaySummary({
         </strong>
       </p>
       <div className="today-summary__grid">
+        {resume ? (
+          <button
+            type="button"
+            className="today-summary__card today-summary__resume"
+            onClick={() => onOpenLesson(resume.stepKey, resume.contentId)}
+          >
+            <small>
+              {resume.currentSeconds > 0 ? "Continue de onde parou" : "Sua próxima aula"}
+            </small>
+            <b>{resume.title}</b>
+            <span>
+              Aula {resume.index} de {resume.total} · {resume.stageTitle}
+            </span>
+            <span className="today-summary__cta">
+              {resume.currentSeconds > 0
+                ? `Continuar de ${String(Math.floor(resume.currentSeconds / 60)).padStart(2, "0")}:${String(Math.floor(resume.currentSeconds % 60)).padStart(2, "0")}`
+                : "Assistir à aula"}{" "}
+              →
+            </span>
+          </button>
+        ) : null}
         <button
           type="button"
           className="today-summary__card today-summary__progress"
@@ -118,7 +166,41 @@ export function TodaySummary({
             <p>{note.text.length > 150 ? `${note.text.slice(0, 150).trim()}…` : note.text}</p>
           </article>
         ) : null}
+        {deliverable ? (
+          <button
+            type="button"
+            className="today-summary__card today-summary__deliverable"
+            onClick={openDeliverables}
+          >
+            <small>Entrega do mês · {statusLabels[deliverable.status]}</small>
+            <b>{deliverable.title}</b>
+            <span className="today-summary__cta">
+              {deliverable.feedback
+                ? "Ver o retorno da mentora"
+                : deliverable.status === "nao_iniciada"
+                  ? "Começar a entrega"
+                  : deliverable.status === "em_andamento"
+                    ? "Continuar o rascunho"
+                    : "Ver a entrega"}{" "}
+              →
+            </span>
+          </button>
+        ) : null}
       </div>
+      <nav className="today-summary__shortcuts" aria-label="Atalhos">
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new Event("rise:open-assessment"))}
+        >
+          Meu mapeamento
+        </button>
+        <button type="button" onClick={openDeliverables}>
+          Minhas entregas
+        </button>
+        <button type="button" onClick={onMentors}>
+          Falar com a mentora
+        </button>
+      </nav>
     </section>
   );
 }

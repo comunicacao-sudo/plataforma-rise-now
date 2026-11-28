@@ -14897,3 +14897,65 @@ button.today-summary__card {
 .rise90-page .goal-card__copy > span {
   letter-spacing: 0.14em;
 }
+
+/* Teste de uso (28/11): formulário de entrega diz o que é obrigatório e confirma o envio. */
+.field-required {
+  margin-left: 6px;
+  color: var(--platform-accent, #d7b07a);
+  font-size: 0.8125rem;
+  font-style: normal;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.form-hint {
+  margin: 8px 0 0;
+  color: var(--platform-muted, #b9c6bb);
+  font-size: 0.875rem;
+}
+
+/* Teste de uso (28/11): "Continuar aula" e "Entrega do mês" no Hoje + atalhos. */
+.today-summary__resume,
+.today-summary__deliverable {
+  cursor: pointer;
+}
+.today-summary__resume b,
+.today-summary__deliverable b {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 500;
+  line-height: 1.25;
+}
+.today-summary__resume > span:not(.today-summary__cta) {
+  color: var(--platform-muted, #b9c6bb);
+  font-size: 0.875rem;
+}
+.today-summary__cta {
+  margin-top: auto;
+  color: var(--platform-accent, #d7b07a);
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+.today-summary__resume {
+  border-color: var(--platform-accent, #d7b07a);
+}
+.today-summary__shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+.today-summary__shortcuts button {
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid var(--platform-line, #2b5a52);
+  border-radius: 999px;
+  color: var(--platform-text, #f1e9dd);
+  background: transparent;
+  font: 600 0.875rem/1.2 var(--font-sans, "Montserrat", sans-serif);
+  cursor: pointer;
+}
+.today-summary__shortcuts button:hover {
+  border-color: var(--platform-accent, #d7b07a);
+  color: var(--platform-accent, #d7b07a);
+}

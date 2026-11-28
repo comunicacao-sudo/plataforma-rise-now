@@ -513,6 +513,12 @@ function Header({
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  // Atalho "Meu mapeamento" do Hoje abre o mesmo painel do menu da foto.
+  useEffect(() => {
+    const open = () => setAssessmentOpen(true);
+    window.addEventListener("rise:open-assessment", open);
+    return () => window.removeEventListener("rise:open-assessment", open);
+  }, []);
   // Esc fecha o menu do celular e o menu do perfil (acessibilidade pelo teclado).
   useEffect(() => {
     if (!menuOpen && !profileOpen) return;
@@ -827,7 +833,7 @@ function HomeView({
   trail: Trail;
   onView: (view: View) => void;
   onOpen: (l: TrailLesson) => void;
-  onOpenContent: (stepKey: string) => void;
+  onOpenContent: (stepKey: string, contentId?: string | null) => void;
 }) {
   const startNext = useServerFn(startJourneyStep);
   const queryClient = useQueryClient();
@@ -934,7 +940,15 @@ function HomeView({
           pendingLabel={pendingMonthLabel(highlightedMonth, trail.currentMonth)}
         />
       )}
-      <TodaySummary onAgenda={() => onView("agenda")} onJourney={() => onView("jornada")} />
+      <TodaySummary
+        onAgenda={() => onView("agenda")}
+        onJourney={() => onView("jornada")}
+        onMentors={() => onView("mentoras")}
+        onOpenLesson={(stepKey, contentId) => onOpenContent(stepKey, contentId)}
+        deliverable={
+          trail.phases.find((phase) => phase.month === trail.currentMonth)?.deliverable ?? null
+        }
+      />
       <div className="dashboard-body">
         <ContinueJourneySection
           currentMonth={trail.currentMonth}
