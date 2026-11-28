@@ -14871,3 +14871,29 @@ button.today-summary__card {
     box-shadow: 0 14px 28px rgba(0, 0, 0, 0.22);
   }
 }
+
+/* Onda 4 · parte 5: RISE 90 com cartões de fundo sólido (as ondas do fundo não cruzam o
+   texto), objetivo em 20 px e descrição legível. */
+.rise90-page .goal-card,
+.rise90-page .x-goal,
+.rise90-page .x-goal-add,
+.rise90-page section > article {
+  background: var(--platform-surface, #123630) !important;
+  backdrop-filter: none;
+}
+.platform-shell[data-theme="light"] .rise90-page .goal-card,
+.platform-shell[data-theme="light"] .rise90-page .x-goal,
+.platform-shell[data-theme="light"] .rise90-page .x-goal-add {
+  background: #ffffff !important;
+}
+.rise90-page .goal-card__copy h2 {
+  font-size: 1.25rem;
+  line-height: 1.35;
+}
+.rise90-page .goal-card__copy p {
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+.rise90-page .goal-card__copy > span {
+  letter-spacing: 0.14em;
+}

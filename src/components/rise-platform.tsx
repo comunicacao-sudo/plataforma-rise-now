@@ -58,6 +58,7 @@ import {
   withBookedOneToOne,
 } from "@/lib/next-step-booking";
 import {
+  useMeetings,
   GoogleCalendarCard,
   MenteeMeetings,
   NextMeetingBanner,
@@ -1027,21 +1028,26 @@ function JourneyView({
 }
 
 function AgendaView({ trail, onOpen }: { trail: Trail; onOpen: (l: TrailLesson) => void }) {
+  const { data: meetings = [] } = useMeetings();
+  const doneTitles = meetings
+    .filter((m) => new Date(m.scheduled_at).getTime() < Date.now())
+    .map((m) => m.title);
   return (
     <main className="inner-page inner-page--section-hero">
       <SectionHero section="Agenda" phrase="Os encontros certos dão ritmo à sua evolução" />
+      {/* Onda 4 · parte 5: próximo encontro e gravações primeiro; depois agendar e calendário. */}
+      <MenteeMeetings />
+      <MenteeBookingAgenda />
       <section className="page-width agenda-calendar-connect">
         <GoogleCalendarCard audience="mentee" />
         <RiseCalendar compact />
       </section>
-      <MenteeBookingAgenda />
-      <MenteeMeetings />
       <div className="page-width section-heading ops-gap">
         <div>
           <h2>Sessões previstas na trilha</h2>
         </div>
       </div>
-      <TrailAgenda trail={trail} onOpen={onOpen} />
+      <TrailAgenda trail={trail} onOpen={onOpen} doneTitles={doneTitles} />
     </main>
   );
 }

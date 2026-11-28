@@ -146,7 +146,7 @@ type MeetingRow = {
   phase: { month_number: number; title: string; pillar: string } | null;
 };
 
-function useMeetings() {
+export function useMeetings() {
   return useQuery({
     queryKey: ["meetings"],
     queryFn: async () => {
@@ -288,6 +288,9 @@ export function MenteeMeetings() {
   const now = Date.now();
   const upcoming = data.filter((m) => endOf(m) >= now);
   const past = data.filter((m) => endOf(m) < now).reverse();
+  // Onda 4 · parte 5 (F8): só aparecem as gravações publicadas; as que faltam viram uma linha.
+  const recorded = past.filter((m) => m.recording_url);
+  const waiting = past.length - recorded.length;
   if (isLoading) return null;
   return (
     <section className="page-width ops-section">
@@ -319,15 +322,25 @@ export function MenteeMeetings() {
         <>
           <div className="section-heading ops-gap">
             <div>
-              <h2>Encontros realizados</h2>
-              <p>Reveja as gravações quando estiverem disponíveis.</p>
+              <h2>Gravações para rever</h2>
+              <p>Os encontros que já aconteceram, para assistir quando quiser.</p>
             </div>
           </div>
-          <div className="ops-list">
-            {past.map((m) => (
-              <MeetingCard key={m.id} m={m} showMaterials />
-            ))}
-          </div>
+          {recorded.length ? (
+            <div className="ops-list">
+              {recorded.map((m) => (
+                <MeetingCard key={m.id} m={m} showMaterials />
+              ))}
+            </div>
+          ) : null}
+          {waiting ? (
+            <p className="ops-empty">
+              {waiting === 1
+                ? "1 encontro realizado ainda sem gravação publicada."
+                : `${waiting} encontros realizados ainda sem gravação publicada.`}{" "}
+              Assim que a mentora publicar, a gravação aparece aqui.
+            </p>
+          ) : null}
         </>
       ) : null}
     </section>

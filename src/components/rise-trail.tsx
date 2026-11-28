@@ -835,8 +835,20 @@ export function TrailDeliverables({ trail }: { trail: Trail }) {
   );
 }
 
-export function TrailAgenda({ trail, onOpen }: { trail: Trail; onOpen: (l: TrailLesson) => void }) {
-  const meetings = trail.phases.flatMap((p) => p.lessons.filter((l) => l.kind === "encontro"));
+export function TrailAgenda({
+  trail,
+  onOpen,
+  doneTitles = [],
+}: {
+  trail: Trail;
+  onOpen: (l: TrailLesson) => void;
+  /** Títulos de encontros que já aconteceram: não voltam como "Data a confirmar" (F8). */
+  doneTitles?: string[];
+}) {
+  const done = new Set(doneTitles.map((t) => t.trim().toLowerCase()));
+  const meetings = trail.phases
+    .flatMap((p) => p.lessons.filter((l) => l.kind === "encontro"))
+    .filter((m) => !m.completed && !done.has(m.title.trim().toLowerCase()));
   return (
     <section className="event-list page-width">
       {meetings.map((m) => {
