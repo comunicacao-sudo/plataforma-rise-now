@@ -42,7 +42,8 @@ function useCountUp(target: number, ms = 1100) {
  */
 export function TodayGreeting() {
   const { data: profile } = useMyProfile();
-  const firstName = (profile?.display_name || profile?.full_name || "").trim().split(/s+/)[0] ?? "";
+  const firstName =
+    (profile?.display_name || profile?.full_name || "").trim().split(/\s+/)[0] ?? "";
   const library = useJourneyContentLibrary(true);
   const month = library.data?.currentMonth ?? 1;
   const today = new Date();

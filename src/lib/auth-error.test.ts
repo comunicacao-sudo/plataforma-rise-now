@@ -102,13 +102,13 @@ test("E1/E3: e-mails de convite e senha na identidade RISE, com link reserva e v
     assert.match(html, /bgcolor="#d7b07a"/);
     assert.match(html, /Se o botão não funcionar, copie e cole este endereço no navegador:/);
     assert.equal(html.match(/\{\{ \.ConfirmationURL \}\}/g)?.length, 3);
-    assert.match(html + text, /1 hora/);
+    assert.match(html + text, /24 horas/);
     assert.doesNotMatch(html + text, /RISE Now|Rise Now/);
     assert.doesNotMatch(html + text, /Recebemos uma solicitação|Se você não solicitou/);
   }
   assert.match(
     readFileSync("supabase/templates/invite.html", "utf8"),
-    /O link vale por 1 hora; se expirar, peça um novo à equipe RISE/,
+    /O link vale por 24 horas; se expirar, peça um novo à equipe RISE/,
   );
   assert.match(
     readFileSync("supabase/templates/recovery.html", "utf8"),
