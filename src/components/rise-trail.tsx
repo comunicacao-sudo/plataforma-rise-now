@@ -881,10 +881,45 @@ export function TrailAgenda({
   /** Etapas da jornada ao vivo: trazem a previsão ("Previsto: 14 a 23/12") pelo título. */
   journeyItems?: JourneyContentItem[];
 }) {
-  const done = new Set(doneTitles.map((t) => t.trim().toLowerCase()));
-  const meetings = trail.phases
+  const norm = (t: string) => t.trim().replace(/\s+/g, " ").toLowerCase();
+  const done = new Set(doneTitles.map(norm));
+  const legacy = trail.phases
     .flatMap((p) => p.lessons.filter((l) => l.kind === "encontro"))
-    .filter((m) => !m.completed && !done.has(m.title.trim().toLowerCase()));
+    .filter((m) => !m.completed && !done.has(norm(m.title)));
+  // 29/11: a trilha antiga não conhece as etapas ao vivo novas (O Novo Profissional em
+  // 4 aulas, Self Brand ao vivo). Completa com as etapas ao vivo da jornada publicada.
+  const known = new Set(legacy.map((m) => norm(m.title)));
+  const extra: TrailLesson[] = journeyItems
+    .filter(
+      (i) =>
+        (i.format === "live_group" ||
+          i.format === "individual_1_1" ||
+          i.format === "cohort_onboarding") &&
+        !i.completed &&
+        !known.has(norm(i.title)) &&
+        !done.has(norm(i.title)),
+    )
+    .map((i) => ({
+      id: `journey-${i.stepKey}`,
+      title: i.title,
+      kind: "encontro" as const,
+      format: i.format === "individual_1_1" ? "1:1" : "Coletivo",
+      mentor: i.responsibleName ?? "Equipe RISE",
+      duration: i.durationMinutes ?? 60,
+      description: i.description,
+      topics: i.topics,
+      mediaUrl: null,
+      joinUrl: null,
+      scheduledAt: i.scheduledAt,
+      month: i.monthNumber,
+      phaseTitle: i.pillarName,
+      completed: false,
+    }));
+  const order = (m: TrailLesson) => {
+    const index = journeyItems.findIndex((i) => i === findJourneyContentForLesson(m, journeyItems));
+    return index < 0 ? Number.MAX_SAFE_INTEGER : index;
+  };
+  const meetings = [...legacy, ...extra].sort((a, b) => a.month - b.month || order(a) - order(b));
   return (
     <section className="event-list page-width">
       {meetings.map((m) => {
