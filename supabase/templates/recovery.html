@@ -3,19 +3,19 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Redefinição de senha | RISE Now</title>
+    <title>Redefinição de senha | RISE NOW</title>
   </head>
   <body
     style="
       margin: 0;
       padding: 0;
-      background: #120606;
-      color: #f7eee5;
+      background: #0b2420;
+      color: #f1e9dd;
       font-family: Arial, Helvetica, sans-serif;
     "
   >
     <div style="display: none; max-height: 0; overflow: hidden; opacity: 0; color: transparent">
-      Recebemos uma solicitação para redefinir sua senha de acesso à RISE Now.
+      Use o botão abaixo para criar uma nova senha de acesso à RISE NOW.
     </div>
     <table
       role="presentation"
@@ -23,7 +23,8 @@
       cellspacing="0"
       cellpadding="0"
       border="0"
-      style="background: #120606"
+      bgcolor="#0b2420"
+      style="background: #0b2420"
     >
       <tr>
         <td align="center" style="padding: 32px 16px">
@@ -33,10 +34,11 @@
             cellspacing="0"
             cellpadding="0"
             border="0"
+            bgcolor="#13332e"
             style="
               max-width: 620px;
-              background: #1b0909;
-              border: 1px solid #8f713d;
+              background: #13332e;
+              border: 1px solid rgba(215, 176, 122, 0.3);
               border-radius: 18px;
               overflow: hidden;
             "
@@ -46,7 +48,7 @@
                 <img
                   src="https://board.mentoriarisenow.com.br/brand/rise-logo-email.png"
                   width="180"
-                  alt="RISE Now"
+                  alt="RISE NOW"
                   style="display: block; width: 180px; max-width: 60%; height: auto; border: 0"
                 />
               </td>
@@ -54,38 +56,34 @@
             <tr>
               <td style="padding: 0 44px 44px">
                 {{ if .Data.full_name }}
-                <p style="margin: 0 0 18px; color: #d0ac5c; font-size: 15px; line-height: 1.6">
+                <p style="margin: 0 0 18px; color: #d7b07a; font-size: 15px; line-height: 1.6">
                   Olá, {{ .Data.full_name }}.
                 </p>
                 {{ end }}
                 <h1
                   style="
                     margin: 0 0 22px;
-                    color: #fff8ef;
+                    color: #fbf8f1;
                     font-family: Georgia, &quot;Times New Roman&quot;, serif;
                     font-size: 34px;
                     line-height: 1.15;
                     font-weight: 500;
                   "
                 >
-                  Vamos redefinir sua senha?
+                  Crie uma nova senha
                 </h1>
-                <p style="margin: 0 0 16px; color: #eadfd6; font-size: 16px; line-height: 1.7">
-                  Recebemos uma solicitação para criar uma nova senha de acesso à plataforma RISE Now.
-                </p>
-                <p style="margin: 0 0 28px; color: #eadfd6; font-size: 16px; line-height: 1.7">
-                  Para continuar acessando sua jornada com segurança, clique no botão abaixo
-                  e escolha uma nova senha.
+                <p style="margin: 0 0 28px; color: #f1e9dd; font-size: 16px; line-height: 1.7">
+                  Use o botão abaixo para criar uma nova senha de acesso à RISE NOW.
                 </p>
                 <table role="presentation" cellspacing="0" cellpadding="0" border="0">
                   <tr>
-                    <td bgcolor="#d0ac5c" style="border-radius: 10px">
+                    <td bgcolor="#d7b07a" style="border-radius: 10px">
                       <a
                         href="{{ .ConfirmationURL }}"
                         style="
                           display: inline-block;
                           padding: 15px 26px;
-                          color: #1b0909;
+                          color: #0b2420;
                           text-decoration: none;
                           font-size: 16px;
                           font-weight: 700;
@@ -96,18 +94,59 @@
                     </td>
                   </tr>
                 </table>
-                <p style="margin: 20px 0 30px; color: #cbb9aa; font-size: 13px; line-height: 1.6">
-                  Este link é individual e temporário. Se não funcionar, solicite outro
-                  link de redefinição de senha na plataforma.
+                <p
+                  style="
+                    margin: 20px 0 6px;
+                    color: rgba(241, 233, 221, 0.75);
+                    font-size: 13px;
+                    line-height: 1.6;
+                  "
+                >
+                  Se o botão não funcionar, copie e cole este endereço no navegador:
                 </p>
-                <div style="height: 1px; background: #705328; margin: 0 0 28px"></div>
-                <p style="margin: 0 0 22px; color: #ad9d91; font-size: 13px; line-height: 1.6">
-                  Se você não solicitou a troca de senha, ignore esta mensagem.
-                  Sua senha atual não será alterada por este e-mail.
+                <p
+                  style="
+                    margin: 0 0 16px;
+                    color: #d7b07a;
+                    font-size: 13px;
+                    line-height: 1.6;
+                    word-break: break-all;
+                  "
+                >
+                  <a
+                    href="{{ .ConfirmationURL }}"
+                    style="color: #d7b07a; text-decoration: underline"
+                    >{{ .ConfirmationURL }}</a
+                  >
                 </p>
-                <p style="margin: 0; color: #fff8ef; font-size: 14px; line-height: 1.6">
-                  <strong>Equipe RISE Now</strong>
-                  <span style="display: block; color: #d0ac5c">
+                <p
+                  style="
+                    margin: 0 0 30px;
+                    color: rgba(241, 233, 221, 0.75);
+                    font-size: 13px;
+                    line-height: 1.6;
+                  "
+                >
+                  Este link é individual e vale por 1 hora. Se expirar, peça um novo na tela de
+                  entrada da plataforma (“Esqueci minha senha”) ou à equipe RISE.
+                </p>
+                <div
+                  style="height: 1px; background: rgba(215, 176, 122, 0.3); margin: 0 0 28px"
+                ></div>
+                <p
+                  style="
+                    margin: 0 0 22px;
+                    color: rgba(241, 233, 221, 0.75);
+                    font-size: 13px;
+                    line-height: 1.6;
+                  "
+                >
+                  Se você não esperava este e-mail, pode ignorá-lo com segurança. Sua senha atual
+                  não muda até você criar uma nova.
+                </p>
+                <p style="margin: 0; color: #fbf8f1; font-size: 14px; line-height: 1.6">
+                  <strong>Equipe RISE NOW</strong>
+                  <span style="display: block; color: #d7b07a">
                     Reflexão, Identidade, Segurança e Evolução.
                   </span>
                 </p>

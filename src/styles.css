@@ -193,8 +193,8 @@ input:focus-visible {
   --platform-title: var(--rise-terracotta);
   --platform-text: var(--rise-graphite);
   --platform-muted: rgba(38, 49, 47, 0.7);
-  --platform-line: #e9d6ce;
-  --platform-line-strong: #d9b9ac;
+  --platform-line: #ddd1bf;
+  --platform-line-strong: #d7c7ad;
   --platform-surface: rgba(232, 222, 208, 0.94);
   --platform-surface-soft: rgba(232, 222, 208, 0.66);
   --platform-surface-strong: #e8ded0;
@@ -209,10 +209,10 @@ input:focus-visible {
   --foreground: var(--rise-graphite);
   --card: #e8ded0;
   --primary: var(--rise-graphite);
-  --secondary: #e9d6ce;
+  --secondary: #ddd1bf;
   --muted: #f3e8df;
   --muted-foreground: rgba(38, 49, 47, 0.7);
-  --border: #e9d6ce;
+  --border: #ddd1bf;
   --rose: rgba(38, 49, 47, 0.72);
   --gold: var(--rise-terracotta);
   --cream: var(--rise-graphite);
@@ -590,9 +590,13 @@ hr,
 }
 .form-error {
   margin: 0.1rem 0;
-  color: #e7a9ae;
+  /* Sem rosa (identidade RISE): dourado claro no escuro, dourado escuro no claro. */
+  color: #f1cf8f;
   font-size: 0.8125rem;
   line-height: 1.45;
+}
+html[data-theme="light"] .login-panel .form-error {
+  color: #8a5a12;
 }
 .button {
   display: inline-flex;
@@ -10525,7 +10529,7 @@ html[data-theme="light"] .rise-public-updated {
 html[data-theme="light"] .rise-public-header,
 html[data-theme="light"] .rise-public-footer,
 html[data-theme="light"] .rise-public-heading {
-  border-color: #e9d6ce;
+  border-color: #ddd1bf;
 }
 html[data-theme="light"] .rise-public-review {
   border-left-color: #b8862f;
@@ -10734,7 +10738,7 @@ html[data-theme="light"] body {
   background: #ffffff;
 }
 html[data-theme="light"] .login-panel {
-  border-left-color: #e9d6ce;
+  border-left-color: #ddd1bf;
   background: rgba(255, 255, 255, 0.9);
   color: #26312f;
 }
@@ -10755,7 +10759,7 @@ html[data-theme="light"]
   color: #26312f;
 }
 html[data-theme="light"] :where(.login-form__control, .login-form > input) {
-  border-color: #e9d6ce;
+  border-color: #ddd1bf;
   background: rgba(232, 222, 208, 0.78);
   color: #26312f;
 }
@@ -10963,7 +10967,7 @@ html[data-theme="light"] .login-shell__mantra {
 }
 
 .platform-shell[data-theme="light"] .journey-content-cover {
-  border-color: #d9b9ac;
+  border-color: #d7c7ad;
   background: linear-gradient(135deg, #ffffff, #f7efea 56%, #ead8d0);
   box-shadow: 0 14px 32px rgba(38, 49, 47, 0.1);
 }
@@ -10980,7 +10984,7 @@ html[data-theme="light"] .login-shell__mantra {
 }
 
 .platform-shell[data-theme="light"] .journey-content-cover > span {
-  border-color: #d9b9ac;
+  border-color: #d7c7ad;
   background: rgba(255, 255, 255, 0.94);
   color: var(--rise-graphite);
 }

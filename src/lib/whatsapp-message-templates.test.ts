@@ -7,6 +7,7 @@ import {
   WHATSAPP_TEMPLATE_KEYS,
   renderTemplate,
   sanitizeTemplates,
+  stageReleasedMessage,
   templateFor,
   unknownVariables,
 } from "../../supabase/functions/_shared/whatsapp-templates.ts";
@@ -81,4 +82,25 @@ test("sanitiza o que vem do painel", () => {
     () => sanitizeTemplates({ stage_released: "a".repeat(MAX_TEMPLATE_LENGTH + 1) }),
     /passou de/,
   );
+});
+
+test("W5: etapas liberadas no mesmo dia saem em uma mensagem só", () => {
+  const link = "https://board.mentoriarisenow.com.br/?view=jornada";
+  const one = stageReleasedMessage(null, { nome: "Mariana", etapas: ["Mapa de Direção"], link });
+  assert.equal(
+    one,
+    renderTemplate("stage_released", null, { nome: "Mariana", etapa: "Mapa de Direção", link }),
+  );
+  const many = stageReleasedMessage(null, {
+    nome: "Mariana",
+    etapas: ["Mapa de Direção", "Aula 2", "Questionário"],
+    link,
+  });
+  assert.match(many, /^Olá, Mariana! /);
+  assert.match(many, /3 novas etapas da sua jornada \*RISE NOW\* foram liberadas:/);
+  for (const title of ["Mapa de Direção", "Aula 2", "Questionário"])
+    assert.ok(many.includes(`• *${title}*`), title);
+  assert.ok(many.endsWith(link));
+  assert.equal((many.match(/Olá/g) ?? []).length, 1);
+  assert.match(stageReleasedMessage(null, { nome: "", etapas: ["A", "B"], link }), /^Olá! /);
 });

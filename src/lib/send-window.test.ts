@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   DEFAULT_SEND_WINDOW,
   describeSendWindow,
+  isWithinMeetingReminderWindow,
   isWithinWindow,
   nextWindowOpening,
   reminderSendTime,
@@ -55,10 +56,44 @@ test("lembretes curtos respeitam a janela ou não saem", () => {
   assert.equal(send("2026-11-10T17:00:00", 0), sp("2026-11-10T17:00:00").toISOString());
   // 1:1 às 9h30 com aviso 1h antes → sai na abertura (9h), ainda antes do encontro
   assert.equal(send("2026-11-10T09:30:00", 60), sp("2026-11-10T09:00:00").toISOString());
-  // encontro às 19h: 1h antes cairia às 18h → não sai
-  assert.equal(send("2026-11-10T19:00:00", 60), null);
-  // sábado: não sai
-  assert.equal(send("2026-11-14T10:00:00", 15), null);
+  // encontro às 19h: 1h antes sai às 18h (no dia do encontro, até as 21h)
+  assert.equal(send("2026-11-10T19:00:00", 60), sp("2026-11-10T18:00:00").toISOString());
+  // sábado com encontro: sai também (é o dia do encontro)
+  assert.equal(send("2026-11-14T10:00:00", 15), sp("2026-11-14T09:45:00").toISOString());
+});
+
+test("W1: lembretes de encontro à noite saem até as 21h, em qualquer dia com encontro", () => {
+  const send = (iso: string, offset: number) =>
+    reminderSendTime(sp(iso), offset, W)?.toISOString() ?? null;
+  // encontro coletivo às 20h (terça): "2h antes" às 18h e "na hora" às 20h
+  assert.equal(send("2026-11-10T20:00:00", 120), sp("2026-11-10T18:00:00").toISOString());
+  assert.equal(send("2026-11-10T20:00:00", 0), sp("2026-11-10T20:00:00").toISOString());
+  // encontro às 21h: o link "na hora" ainda sai
+  assert.equal(send("2026-11-10T21:00:00", 0), sp("2026-11-10T21:00:00").toISOString());
+  // encontro às 21h30: "na hora" não sai (passa das 21h); "2h antes" (19h30) sai
+  assert.equal(send("2026-11-10T21:30:00", 0), null);
+  assert.equal(send("2026-11-10T21:30:00", 120), sp("2026-11-10T19:30:00").toISOString());
+  // domingo com encontro às 19h: "2h antes" às 17h
+  assert.equal(send("2026-11-15T19:00:00", 120), sp("2026-11-15T17:00:00").toISOString());
+  // encontro de manhã cedo: o lembrete da véspera à noite não sai (não é o dia do encontro)
+  assert.equal(send("2026-11-11T08:00:00", 720), null);
+  // "1 dia antes" continua no dia útil anterior, limitado às 17h
+  assert.equal(send("2026-11-11T20:00:00", 1440), sp("2026-11-10T17:00:00").toISOString());
+});
+
+test("W1: janela estendida vale só no dia do encontro e nunca depois do início", () => {
+  const at = (iso: string, event: string) => isWithinMeetingReminderWindow(sp(iso), sp(event), W);
+  assert.equal(at("2026-11-10T18:30:00", "2026-11-10T20:00:00"), true);
+  assert.equal(at("2026-11-10T21:00:00", "2026-11-10T21:00:00"), true);
+  assert.equal(at("2026-11-10T21:05:00", "2026-11-10T21:00:00"), false); // passou das 21h
+  assert.equal(at("2026-11-14T18:00:00", "2026-11-14T19:00:00"), true); // sábado com encontro
+  assert.equal(at("2026-11-13T18:00:00", "2026-11-14T19:00:00"), false); // véspera, 18h
+  assert.equal(at("2026-11-10T20:08:00", "2026-11-10T20:00:00"), true); // "na hora", 8 min
+  assert.equal(at("2026-11-10T20:11:00", "2026-11-10T20:00:00"), false); // já começou
+  assert.equal(at("2026-11-10T11:00:00", "2026-11-12T10:00:00"), true); // janela comercial
+  assert.equal(at("2026-11-10T08:00:00", "2026-11-10T20:00:00"), false); // antes das 9h
+  // aviso que não é de encontro continua só na janela comercial
+  assert.equal(isWithinWindow(sp("2026-11-10T18:30:00"), W), false);
 });
 
 test("configuração salva e validação do painel", () => {

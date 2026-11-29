@@ -1,28 +1,31 @@
-Seu acesso à RISE Now está pronto
+Seu acesso à RISE NOW está pronto
 
 {{ if .Data.full_name }}Olá, {{ .Data.full_name }}.
 
-{{ end }}{{ if eq .Data.member_type "mentor" }}Seu acesso à RISE Now está pronto.
+{{ end }}{{ if eq .Data.member_type "mentor" }}Seu acesso à RISE NOW está pronto.
 
-Você foi convidada para acessar a plataforma RISE Now como mentora.
+Você foi convidada para acessar a plataforma RISE NOW como mentora.
 
 Por aqui, você poderá acompanhar participantes, organizar as etapas da sua jornada, acessar informações da mentoria e utilizar os recursos disponíveis para conduzir o desenvolvimento de cada participante.
 
 Para ativar seu acesso, abra o link seguro abaixo e crie sua senha.
-{{ else }}Sua jornada na RISE Now começa aqui.
+{{ else }}Sua jornada na RISE NOW começa aqui.
 
-Seu convite para acessar a plataforma RISE Now chegou.
+Seu convite para acessar a plataforma RISE NOW chegou.
 
 Por aqui, você poderá acompanhar sua jornada, acessar encontros, conteúdos, atividades, entregas e os recursos da sua mentoria em um só lugar.
 
 Para ativar seu acesso, abra o link seguro abaixo e crie sua senha.
 {{ end }}
 
+Copie e cole este endereço no navegador:
 {{ .ConfirmationURL }}
+
+O link vale por 1 hora; se expirar, peça um novo à equipe RISE.
 
 Por segurança, utilize o mesmo email em que você recebeu este convite.
 
 Se você não estava esperando este acesso, pode ignorar esta mensagem.
 
-Equipe RISE Now
+Equipe RISE NOW
 Reflexão, Identidade, Segurança e Evolução.

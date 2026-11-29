@@ -5,7 +5,7 @@ import { useMemo, useRef, useState } from "react";
 
 import {
   AUDIENCE_LABELS,
-  AUTOMATION_TRIGGERS,
+  SELECTABLE_TRIGGERS,
   AUTOMATION_VARIABLE_HELP,
   MAX_AUTOMATION_TEMPLATE,
   TRIGGER_DEFINITIONS,
@@ -52,7 +52,7 @@ const blankDraft = (): WhatsAppAutomationDraft => ({
   audience: "group",
   offsetMinutes: 60,
   weekday: 5,
-  sendTime: "17:00",
+  sendTime: "16:00",
   template: "",
   enabled: false,
 });
@@ -423,7 +423,7 @@ function AutomationEditor({
               value={draft.trigger}
               onChange={(event) => changeTrigger(event.target.value as AutomationTrigger)}
             >
-              {AUTOMATION_TRIGGERS.map((trigger) => (
+              {SELECTABLE_TRIGGERS.map((trigger) => (
                 <option key={trigger} value={trigger}>
                   {TRIGGER_DEFINITIONS[trigger].label}
                 </option>
@@ -477,7 +477,7 @@ function AutomationEditor({
                 <span>Horário</span>
                 <input
                   type="time"
-                  value={draft.sendTime ?? "17:00"}
+                  value={draft.sendTime ?? "16:00"}
                   onChange={(event) => setDraft({ ...draft, sendTime: event.target.value })}
                 />
               </label>

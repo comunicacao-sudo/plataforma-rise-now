@@ -16,6 +16,7 @@
 import { authorizedWhatsAppPhone } from "./whatsapp-consent.ts";
 import { notificationInvalidReason, reminderDeadline } from "./notification-validity.ts";
 import {
+  isWithinMeetingReminderWindow,
   isWithinWindow,
   nextWindowOpening,
   sendWindowFromSettings,
@@ -23,9 +24,6 @@ import {
 } from "./send-window.ts";
 
 export const WHATSAPP_ENGINE = "pamaris_gateway";
-
-/** Pausa entre mensagens consecutivas para reduzir risco de bloqueio do número. */
-export const WHATSAPP_SEND_INTERVAL_MS = 3_500;
 
 /** Notificações pendentes mais antigas que isso deixam de ser reenviadas. */
 export const WHATSAPP_PENDING_MAX_AGE_MS = 24 * 3_600_000;
@@ -380,6 +378,8 @@ export async function enqueueNotification(admin: any, input: NotificationInput) 
   if (!group && !(await authorizedWhatsAppPhone(admin, input.recipientId, target!.digits)))
     return null;
   let sourceScheduledAt: string | null = null;
+  /** Lembrete "X antes" de um encontro/1:1: pode sair até as 21h no dia do encontro. */
+  let meetingLinked = false;
   let expiresAt = new Date(Date.now() + WHATSAPP_PENDING_MAX_AGE_MS).toISOString();
   if (["booking", "meeting"].includes(input.referenceType)) {
     const booking = input.referenceType === "booking";
@@ -406,7 +406,8 @@ export async function enqueueNotification(admin: any, input: NotificationInput) 
         .eq("id", input.automationId)
         .single();
       if (automation.error) throw new Error(automation.error.message);
-      if (["group_meeting_before", "booking_before"].includes(automation.data.trigger))
+      meetingLinked = ["group_meeting_before", "booking_before"].includes(automation.data.trigger);
+      if (meetingLinked)
         deadline = input.expiresAt
           ? Math.min(deadline + 5 * 60_000, Date.parse(input.expiresAt))
           : Date.parse(reminderDeadline(sourceScheduledAt, automation.data.offset_minutes));
@@ -421,7 +422,11 @@ export async function enqueueNotification(admin: any, input: NotificationInput) 
   const now = new Date();
   const window = input.sendWindow ?? sendWindowFromSettings(await whatsappSettings(admin));
   let sendAfter: string | null = null;
-  if (!isWithinWindow(now, window)) {
+  const sendableNow =
+    meetingLinked && sourceScheduledAt
+      ? isWithinMeetingReminderWindow(now, new Date(sourceScheduledAt), window)
+      : isWithinWindow(now, window);
+  if (!sendableNow) {
     if (input.timeSensitive) return null;
     const opening = nextWindowOpening(now, window);
     sendAfter = opening.toISOString();

@@ -52,6 +52,12 @@ import {
   type TrailLesson,
 } from "@/components/rise-trail";
 import { supabase } from "@/integrations/supabase/client";
+import {
+  LOGIN_MESSAGES,
+  isAuthNetworkError,
+  loginErrorMessage,
+  resetLinkErrorMessage,
+} from "@/lib/auth-error";
 import { listMyBookings } from "@/lib/google.functions";
 import {
   BOOKED_ONE_TO_ONE_LABEL,
@@ -266,13 +272,11 @@ function LoginScreen() {
         password,
       });
       if (authError) {
-        setError("Email ou senha incorretos.");
+        setError(loginErrorMessage(authError));
         return;
       }
-    } catch {
-      setError(
-        "Não foi possível liberar o acesso. Confirme se este é o email aprovado pela equipe RISE.",
-      );
+    } catch (signInError) {
+      setError(loginErrorMessage(signInError));
     } finally {
       setBusy(false);
     }
@@ -286,12 +290,18 @@ function LoginScreen() {
       return;
     }
     setBusy(true);
-    const { error: resetError } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
-      redirectTo: `${window.location.origin}/reset-password`,
-    });
-    setBusy(false);
-    if (resetError) setError("Não foi possível enviar o link agora. Tente novamente.");
-    else setSent(true);
+    // Sem internet, a chamada lança erro: o botão nunca pode ficar travado em "ocupado".
+    try {
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+        redirectTo: `${window.location.origin}/reset-password`,
+      });
+      if (resetError) setError(resetLinkErrorMessage(resetError));
+      else setSent(true);
+    } catch (resetError) {
+      setError(resetLinkErrorMessage(resetError));
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -395,6 +405,7 @@ export function NewPasswordScreen({
   recovery = false,
 }: {
   onDone?: () => void;
+  /** Link de "Esqueci minha senha". Falso no primeiro acesso (convite). */
   recovery?: boolean;
 }) {
   const [password, setPassword] = useState("");
@@ -407,15 +418,24 @@ export function NewPasswordScreen({
     setError("");
     if (password.length < 8) return setError("A senha precisa ter pelo menos 8 caracteres.");
     if (password !== confirm) return setError("As senhas não são iguais.");
-    if (password === "rise@2026") return setError("Escolha uma senha diferente da inicial.");
     setBusy(true);
-    const { error: updateError } = await supabase.auth.updateUser({
-      password,
-      data: { must_change_password: false },
-    });
+    let updateError: { code?: string | undefined } | null = null;
+    try {
+      ({ error: updateError } = await supabase.auth.updateUser({
+        password,
+        data: { must_change_password: false },
+      }));
+    } catch (saveError) {
+      setBusy(false);
+      return setError(
+        isAuthNetworkError(saveError)
+          ? LOGIN_MESSAGES.offline
+          : "Não foi possível salvar a senha agora. Tente de novo.",
+      );
+    }
     setBusy(false);
     if (updateError) {
-      const code = (updateError as { code?: string }).code;
+      const code = updateError.code;
       const messages: Record<string, string> = {
         invalid_credentials: "Sua sessão expirou. Solicite um novo link ou entre novamente.",
         weak_password: "Essa senha é fraca demais. Use letras, números e símbolos.",
@@ -423,7 +443,10 @@ export function NewPasswordScreen({
         session_not_found: "Sua sessão expirou. Saia e entre novamente.",
       };
       return setError(
-        messages[code ?? ""] ?? `Não foi possível salvar a senha: ${updateError.message}`,
+        messages[code ?? ""] ??
+          (isAuthNetworkError(updateError)
+            ? LOGIN_MESSAGES.offline
+            : "Não foi possível salvar a senha agora. Tente de novo ou peça um novo link à equipe RISE."),
       );
     }
     onDone?.();
@@ -441,8 +464,12 @@ export function NewPasswordScreen({
             <span className="eyebrow eyebrow--gold">
               {recovery ? "Recuperação de acesso" : "Primeiro acesso"}
             </span>
-            <h1>Crie sua nova senha.</h1>
-            <p>Por segurança, defina uma senha pessoal antes de continuar.</p>
+            <h1>{recovery ? "Crie sua nova senha." : "Crie sua senha."}</h1>
+            <p>
+              {recovery
+                ? "Por segurança, defina uma nova senha pessoal antes de continuar."
+                : "Boas-vindas à RISE NOW! Defina uma senha pessoal para entrar na plataforma."}
+            </p>
           </div>
           <form className="login-form" onSubmit={save}>
             <label htmlFor="rise-new-password">Nova senha</label>
@@ -1252,6 +1279,8 @@ function LoadingScreen() {
 export function RisePlatform() {
   useEffect(() => installDialogAccessibility(), []);
   const [authMode, setAuthMode] = useState<AuthMode>("checking");
+  // "Esqueci minha senha" (recuperação) x primeiro acesso: muda o título da tela de senha.
+  const [passwordRecovery, setPasswordRecovery] = useState(false);
   const [role, setRole] = useState<Role>("mentee");
   const [name, setName] = useState("Participante RISE");
   const [activeView, setActiveView] = useState<View>("inicio");
@@ -1390,7 +1419,10 @@ export function RisePlatform() {
       }
 
       if (event === "PASSWORD_RECOVERY") {
-        if (mounted) setAuthMode("change-password");
+        if (mounted) {
+          setPasswordRecovery(true);
+          setAuthMode("change-password");
+        }
         return;
       }
 
@@ -1511,7 +1543,7 @@ export function RisePlatform() {
     ) : (
       <LoadingScreen />
     );
-  if (authMode === "change-password") return <NewPasswordScreen />;
+  if (authMode === "change-password") return <NewPasswordScreen recovery={passwordRecovery} />;
   if (authMode === "login") return <LoginScreen />;
 
   return (

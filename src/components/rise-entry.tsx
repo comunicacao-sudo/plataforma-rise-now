@@ -7,6 +7,7 @@ import { syncSessionCache } from "@/lib/session-cache";
 import { LegalFooterLinks } from "@/components/rise-legal";
 import { PwaInstallButton } from "@/components/pwa-install-button";
 import { supabase } from "@/integrations/supabase/client";
+import { loginErrorMessage, resetLinkErrorMessage } from "@/lib/auth-error";
 
 const AuthenticatedPlatform = lazy(() =>
   import("@/components/rise-platform").then((module) => ({ default: module.RisePlatform })),
@@ -50,12 +51,12 @@ function PublicLoginScreen({ onSignedIn }: { onSignedIn: () => void }) {
         password,
       });
       if (authError) {
-        setError("Email ou senha incorretos.");
+        setError(loginErrorMessage(authError));
         return;
       }
       onSignedIn();
-    } catch {
-      setError("Não foi possível acessar agora. Verifique sua conexão e tente novamente.");
+    } catch (signInError) {
+      setError(loginErrorMessage(signInError));
     } finally {
       setBusy(false);
     }
@@ -69,12 +70,18 @@ function PublicLoginScreen({ onSignedIn }: { onSignedIn: () => void }) {
       return;
     }
     setBusy(true);
-    const { error: resetError } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
-      redirectTo: `${window.location.origin}/reset-password`,
-    });
-    setBusy(false);
-    if (resetError) setError("Não foi possível enviar o link agora. Tente novamente.");
-    else setSent(true);
+    // Sem internet, a chamada lança erro: o botão nunca pode ficar travado em "ocupado".
+    try {
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+        redirectTo: `${window.location.origin}/reset-password`,
+      });
+      if (resetError) setError(resetLinkErrorMessage(resetError));
+      else setSent(true);
+    } catch (resetError) {
+      setError(resetLinkErrorMessage(resetError));
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (

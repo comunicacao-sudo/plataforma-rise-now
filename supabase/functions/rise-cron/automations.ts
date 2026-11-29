@@ -10,13 +10,18 @@ import { checkedDb } from "../_shared/checked-db.ts";
 import { computeBookingSlots } from "../_shared/booking-slots.ts";
 import { googleCalendarClient } from "../_shared/google-calendar.ts";
 import {
+  automationRetiredReason,
   formatDayMonth,
   formatHour,
   formatScheduleLines,
+  meetingLinkPromise,
   nextWeekRange,
   renderAutomation,
   saoPauloParts,
+  slotsNoticeAllowed,
+  SLOTS_NOTICE_COOLDOWN_MS,
   weeklyIsDue,
+  weeklyLinkPromise,
 } from "../_shared/whatsapp-automations.ts";
 
 import {
@@ -34,6 +39,8 @@ type SendOptions = {
   timeSensitive?: boolean;
   expiresAt?: string | null;
   digestLine?: string | null;
+  /** Ajuste final do texto (ex.: link de encontro depois das 21h aponta para a Agenda). */
+  adjust?: (message: string) => string;
 };
 /** Eventos mais antigos que isso não geram aviso (evita enxurrada ao ligar). */
 const MAX_EVENT_LOOKBACK_MS = 6 * 3_600_000;
@@ -140,6 +147,8 @@ class Context {
   }
 
   async run(a: any): Promise<number> {
+    // "Conta criada" e "parabéns por etapa concluída" à participante: desativados.
+    if (automationRetiredReason(a.trigger, a.audience)) return 0;
     switch (a.trigger) {
       case "weekly_schedule":
         return this.weeklySchedule(a);
@@ -159,8 +168,6 @@ class Context {
         return this.goalCreated(a);
       case "stage_completed":
         return this.stageCompleted(a);
-      case "account_created":
-        return this.accountCreated(a);
       default:
         return 0;
     }
@@ -248,7 +255,9 @@ class Context {
       referenceId: ref[1],
       idempotencyKey: `auto:${a.id}:${key}:${person.id}`,
       targetUrl: vars.link ?? appLink(),
-      message: renderAutomation(a.trigger, a.template, { ...vars, nome: firstName(person) }),
+      message: (options.adjust ?? String)(
+        renderAutomation(a.trigger, a.template, { ...vars, nome: firstName(person) }),
+      ),
       sendWindow: this.window,
       timeSensitive: options.timeSensitive,
       expiresAt: options.expiresAt,
@@ -280,7 +289,9 @@ class Context {
       referenceId: ref[1],
       idempotencyKey: `auto:${a.id}:${key}:group`,
       targetUrl: vars.link ?? appLink(),
-      message: renderAutomation(a.trigger, a.template, { ...vars, nome: "" }),
+      message: (options.adjust ?? String)(
+        renderAutomation(a.trigger, a.template, { ...vars, nome: "" }),
+      ),
       sendWindow: this.window,
       timeSensitive: options.timeSensitive,
       expiresAt: options.expiresAt,
@@ -308,7 +319,9 @@ class Context {
       link: appLink({ view: "agenda" }),
     };
     const key = saoPauloParts(this.now).isoDate;
-    return this.toGroup(a, vars, ["week", key], key);
+    return this.toGroup(a, vars, ["week", key], key, {
+      adjust: (message) => weeklyLinkPromise(message, meetings ?? []),
+    });
   }
 
   private async attendeeEnrollmentIds(meeting: any) {
@@ -344,8 +357,12 @@ class Context {
       (m: any) => m.scheduled_at,
       a.offset_minutes,
     )) {
-      const options: SendOptions = { timeSensitive: true, expiresAt };
       const when = new Date(meeting.scheduled_at);
+      const options: SendOptions = {
+        timeSensitive: true,
+        expiresAt,
+        adjust: (message) => meetingLinkPromise(message, when),
+      };
       const vars = {
         encontro: meeting.title,
         data: formatDayMonth(when),
@@ -477,6 +494,28 @@ class Context {
     const startsAt = this.now.toISOString();
     const endsAt = new Date(+this.now + 45 * 86400000).toISOString();
     const { googleBusy } = googleCalendarClient(this.admin);
+    // Ana, 29/11: no máximo 1 aviso de "horários liberados" por participante a cada 7 dias.
+    const { data: recentNotices, error: recentError } = await this.admin
+      .from("whatsapp_notifications")
+      .select("recipient_user_id, created_at")
+      .eq("reference_type", "booking_offering")
+      .in("status", ["pending", "processing", "sent"])
+      .gt("created_at", new Date(+this.now - SLOTS_NOTICE_COOLDOWN_MS).toISOString());
+    if (recentError) throw new Error(recentError.message);
+    const lastNotice = new Map<string, string>();
+    for (const row of recentNotices ?? []) {
+      const previous = lastNotice.get(row.recipient_user_id);
+      if (!previous || row.created_at > previous)
+        lastNotice.set(row.recipient_user_id, row.created_at);
+    }
+    const markNotified = (offeringId: string, enrollmentId: string, revision: string) =>
+      this.admin
+        .from("whatsapp_booking_availability")
+        .update({ notified_revision: revision })
+        .eq("automation_id", a.id)
+        .eq("offering_id", offeringId)
+        .eq("enrollment_id", enrollmentId)
+        .eq("revision", revision);
     let queued = 0;
     for (const offering of offerings ?? []) {
       const [{ data: reservations }, { data: exceptions }] = await Promise.all([
@@ -530,6 +569,11 @@ class Context {
           p_available: available,
         });
         if (!revision) continue;
+        if (!slotsNoticeAllowed(lastNotice.get(enrollment.mentee_id), this.now)) {
+          // Já avisada nos últimos 7 dias: esta liberação conta como avisada.
+          await markNotified(offering.id, enrollment.id, revision);
+          continue;
+        }
         const added = await this.toPerson(
           a,
           await this.profile(enrollment.mentee_id),
@@ -550,13 +594,8 @@ class Context {
           if (!existing.data) continue;
         }
         // A revisão fica idempotente mesmo se a gravação abaixo falhar.
-        await this.admin
-          .from("whatsapp_booking_availability")
-          .update({ notified_revision: revision })
-          .eq("automation_id", a.id)
-          .eq("offering_id", offering.id)
-          .eq("enrollment_id", enrollment.id)
-          .eq("revision", revision);
+        await markNotified(offering.id, enrollment.id, revision);
+        if (added) lastNotice.set(enrollment.mentee_id, this.now.toISOString());
         queued += added;
       }
     }
@@ -664,15 +703,8 @@ class Context {
       const mentee = await this.profile(enrollment?.mentee_id);
       const key = `${row.enrollment_id}:${row.step_key}`;
       const ref: [string, string] = ["journey_step", row.step_key];
-      if (a.audience === "mentees") {
-        const vars = {
-          participante: fullName(mentee),
-          etapa: step.title,
-          link: appLink({ view: "jornada" }),
-        };
-        queued += await this.toPerson(a, mentee, "mentee", vars, ref, key);
-        continue;
-      }
+      // Parabéns à própria participante: desativado (Ana, 29/11: ruído e cara de spam).
+      if (a.audience === "mentees") continue;
       const vars = {
         participante: fullName(mentee),
         etapa: step.title,
@@ -682,27 +714,6 @@ class Context {
         queued += await this.toPerson(a, mentor, "mentor", vars, ref, key, {
           digestLine: `${vars.participante} concluiu a etapa *${step.title}*`,
         });
-    }
-    return queued;
-  }
-
-  private async accountCreated(a: any) {
-    const { data: people } = await this.admin
-      .from("profiles")
-      .select("id, display_name, full_name, phone, email, staff_type")
-      .not("phone", "is", null)
-      .gt("created_at", this.since(a));
-    let queued = 0;
-    for (const person of people ?? []) {
-      const vars = { email: person.email, link: appLink() };
-      queued += await this.toPerson(
-        a,
-        person,
-        person.staff_type ? "mentor" : "mentee",
-        vars,
-        ["profile", person.id],
-        person.id,
-      );
     }
     return queued;
   }

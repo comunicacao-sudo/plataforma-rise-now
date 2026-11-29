@@ -1,18 +1,17 @@
-Redefinição de senha | RISE Now
+Redefinição de senha | RISE NOW
 
 {{ if .Data.full_name }}Olá, {{ .Data.full_name }}.
 
-{{ end }}Vamos redefinir sua senha?
+{{ end }}Crie uma nova senha
 
-Recebemos uma solicitação para criar uma nova senha de acesso à plataforma RISE Now.
+Use o link abaixo para criar uma nova senha de acesso à RISE NOW.
 
-Para continuar acessando sua jornada com segurança, abra o link abaixo e escolha uma nova senha:
-
+Copie e cole este endereço no navegador:
 {{ .ConfirmationURL }}
 
-Este link é individual e temporário. Se não funcionar, solicite outro link de redefinição de senha na plataforma.
+Este link é individual e vale por 1 hora. Se expirar, peça um novo na tela de entrada da plataforma ("Esqueci minha senha") ou à equipe RISE.
 
-Se você não solicitou a troca de senha, ignore esta mensagem. Sua senha atual não será alterada por este e-mail.
+Se você não esperava este e-mail, pode ignorá-lo com segurança. Sua senha atual não muda até você criar uma nova.
 
-Equipe RISE Now
+Equipe RISE NOW
 Reflexão, Identidade, Segurança e Evolução.

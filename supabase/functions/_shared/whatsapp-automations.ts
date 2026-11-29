@@ -20,6 +20,69 @@ export const AUTOMATION_TRIGGERS = [
 ] as const;
 export type AutomationTrigger = (typeof AUTOMATION_TRIGGERS)[number];
 
+/**
+ * Gatilhos aposentados: continuam na lista para as automações já salvas aparecerem no
+ * painel, mas não podem ser ligados nem criados, e o rise-cron não envia nada por eles.
+ * "Conta criada" nunca saía: no convite a pessoa ainda não autorizou o WhatsApp
+ * (o e-mail de convite já cobre esse aviso).
+ */
+export const RETIRED_TRIGGERS: readonly AutomationTrigger[] = ["account_created"];
+export const SELECTABLE_TRIGGERS = AUTOMATION_TRIGGERS.filter(
+  (trigger) => !RETIRED_TRIGGERS.includes(trigger),
+);
+
+/**
+ * Motivo para uma automação não enviar nada (ou null, se pode enviar).
+ * - "Conta criada": nunca podia sair (sem autorização de WhatsApp no convite).
+ * - "Etapa concluída" para a própria participante: desligado.
+ *   Ana, 29/11: ruído e cara de spam. Os avisos às mentoras continuam.
+ */
+export function automationRetiredReason(trigger: string, audience: string) {
+  if ((RETIRED_TRIGGERS as readonly string[]).includes(trigger))
+    return "Este aviso foi desativado: o e-mail de convite já avisa sobre a conta criada.";
+  if (trigger === "stage_completed" && audience === "mentees")
+    return "O parabéns por etapa concluída para participantes foi desativado (ruído). O aviso às mentoras continua.";
+  return null;
+}
+
+/** "Horários de 1:1 liberados": no máximo 1 aviso por participante a cada 7 dias. */
+export const SLOTS_NOTICE_COOLDOWN_MS = 7 * 86_400_000;
+export function slotsNoticeAllowed(lastNoticeAt: string | Date | null | undefined, now: Date) {
+  if (!lastNoticeAt) return true;
+  const last = typeof lastNoticeAt === "string" ? Date.parse(lastNoticeAt) : lastNoticeAt.getTime();
+  return !Number.isFinite(last) || now.getTime() - last >= SLOTS_NOTICE_COOLDOWN_MS;
+}
+
+/**
+ * Lembretes de encontro só saem até as 21:00 (send-window.ts). Encontro que começa
+ * depois disso não recebe o link no grupo: o texto aponta para a Agenda.
+ */
+export const GROUP_LINK_LATEST = "21:00";
+export const AGENDA_LINK_SENTENCE = "O link do encontro fica na Agenda da plataforma.";
+const GROUP_LINK_PROMISE = /O link chega aqui no grupo na hora do encontro\.?/g;
+const WEEKLY_LINK_PROMISE = /Os links de cada encontro chegam aqui no grupo no dia\.?/g;
+
+/** O link "na hora" consegue chegar no grupo para um encontro neste horário? */
+export function groupLinkArrives(eventAt: Date) {
+  const p = saoPauloParts(eventAt);
+  const [h, m] = GROUP_LINK_LATEST.split(":").map(Number);
+  return p.hour * 60 + p.minute <= h! * 60 + m!;
+}
+
+/** Ajusta a promessa "o link chega no grupo" para encontros depois das 21:00. */
+export function meetingLinkPromise(text: string, eventAt: Date) {
+  return groupLinkArrives(eventAt) ? text : text.replace(GROUP_LINK_PROMISE, AGENDA_LINK_SENTENCE);
+}
+
+/** Mesmo ajuste no cronograma da semana, se algum encontro começar depois das 21:00. */
+export function weeklyLinkPromise(text: string, meetings: Array<{ scheduled_at: string }>) {
+  if (meetings.every((meeting) => groupLinkArrives(new Date(meeting.scheduled_at)))) return text;
+  return text.replace(
+    WEEKLY_LINK_PROMISE,
+    "Os links chegam aqui no grupo no dia; para encontros depois das 21h, o link fica na Agenda da plataforma.",
+  );
+}
+
 export const AUTOMATION_AUDIENCES = ["group", "mentees", "mentor", "staff", "member"] as const;
 export type AutomationAudience = (typeof AUTOMATION_AUDIENCES)[number];
 
@@ -195,7 +258,7 @@ export const TRIGGER_DEFINITIONS: Record<AutomationTrigger, TriggerDefinition> =
     label: "Etapa concluída",
     description: "Quando uma etapa da jornada de alguém da turma é concluída",
     kind: "event",
-    audiences: ["mentor", "staff", "mentees"],
+    audiences: ["mentor", "staff"],
     variables: ["nome", "participante", "etapa", "link"],
     sample: {
       nome: "Camila",
@@ -205,8 +268,8 @@ export const TRIGGER_DEFINITIONS: Record<AutomationTrigger, TriggerDefinition> =
     },
   },
   account_created: {
-    label: "Conta criada",
-    description: "Quando alguém é convidado para a plataforma",
+    label: "Conta criada (desativado)",
+    description: "Desativado: o e-mail de convite já avisa a pessoa",
     kind: "event",
     audiences: ["member"],
     variables: ["nome", "email", "link"],
@@ -261,6 +324,8 @@ export function sanitizeAutomation(input: unknown): AutomationInput {
   const trigger = raw.trigger;
   const definition = TRIGGER_DEFINITIONS[trigger];
   const audience = String(raw.audience ?? "") as AutomationAudience;
+  const retired = automationRetiredReason(trigger, audience);
+  if (retired) throw new Error(retired);
   if (!definition.audiences.includes(audience))
     throw new Error("Esse público não está disponível para esse gatilho.");
   const template = String(raw.template ?? "")
@@ -326,7 +391,7 @@ export function describeAutomation(
   const definition = TRIGGER_DEFINITIONS[a.trigger];
   const who = AUDIENCE_LABELS[a.audience];
   if (definition.kind === "weekly")
-    return `Toda ${WEEKDAY_LABELS[a.weekday ?? 5]} às ${a.sendTime ?? "17:00"} → ${who}`;
+    return `Toda ${WEEKDAY_LABELS[a.weekday ?? 5]} às ${a.sendTime ?? "16:00"} → ${who}`;
   if (a.trigger === "group_meeting_before")
     return `${formatOffset(a.offsetMinutes)} de cada encontro coletivo ou aula → ${who}`;
   if (a.trigger === "booking_before")
@@ -385,7 +450,7 @@ export const DEFAULT_AUTOMATIONS: DefaultAutomation[] = [
     audience: "group",
     offsetMinutes: 0,
     weekday: 5,
-    sendTime: "17:00",
+    sendTime: "16:00",
     enabled: false,
     template:
       "📅 *Cronograma RISE NOW — semana de {semana}*\n\n{cronograma}\n\nOs links de cada encontro chegam aqui no grupo no dia. Até lá! ✨",
@@ -509,18 +574,6 @@ export const DEFAULT_AUTOMATIONS: DefaultAutomation[] = [
     enabled: false,
     template:
       "Olá, {nome}! ✅\n\n{participante} concluiu a etapa *{etapa}* na RISE NOW.\n\nAcompanhe o progresso:\n{link}",
-  },
-  {
-    key: "account_created",
-    name: "Conta criada",
-    trigger: "account_created",
-    audience: "member",
-    offsetMinutes: 0,
-    weekday: null,
-    sendTime: null,
-    enabled: false,
-    template:
-      "Olá, {nome}! ✨\n\nSeu acesso à plataforma *RISE NOW* foi criado.\n\nEnviamos para o seu e-mail ({email}) o link seguro para ativar a conta e definir sua senha. Depois, é só entrar por aqui:\n{link}",
   },
 ];
 

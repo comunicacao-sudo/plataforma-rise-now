@@ -111,12 +111,47 @@ export function nextWindowOpening(date: Date, window: SendWindow) {
 }
 
 /**
+ * Lembretes ligados a um encontro marcado (automações "antes de encontro coletivo" e
+ * "antes de 1:1") podem sair até as 21:00 NO DIA do encontro, em qualquer dia da semana
+ * em que houver encontro. Todo o resto continua na janela comercial (09:00–17:00).
+ * Ana, 29/11: os encontros são à noite; o "2h antes" e o "link na hora" nunca chegavam.
+ */
+export const MEETING_REMINDER_END = "21:00";
+/** "Na hora" ainda vale até 10 minutos depois do início; nenhum outro lembrete sai depois. */
+export const MEETING_START_TOLERANCE_MS = 10 * 60_000;
+
+const sameLocalDay = (a: ReturnType<typeof localParts>, b: ReturnType<typeof localParts>) =>
+  a.year === b.year && a.month === b.month && a.day === b.day;
+
+/** Fim estendido (em minutos do dia) para lembretes no dia do encontro. */
+function meetingDayEnd(window: SendWindow) {
+  return Math.max(minutesOf(window.end), minutesOf(MEETING_REMINDER_END));
+}
+
+/**
+ * Um lembrete ligado a um encontro pode sair AGORA? Vale a janela comercial normal ou,
+ * no dia do encontro, da abertura até as 21:00. Nunca depois do início do encontro
+ * (exceto o aviso "na hora", com até 10 minutos de tolerância).
+ */
+export function isWithinMeetingReminderWindow(now: Date, eventAt: Date, window: SendWindow) {
+  if (now.getTime() > eventAt.getTime() + MEETING_START_TOLERANCE_MS) return false;
+  if (isWithinWindow(now, window)) return true;
+  const current = localParts(now);
+  return (
+    sameLocalDay(current, localParts(eventAt)) &&
+    current.minutes >= minutesOf(window.start) &&
+    current.minutes <= meetingDayEnd(window)
+  );
+}
+
+/**
  * Quando enviar um lembrete "X antes" de um encontro, respeitando a janela.
  * - 1 dia ou mais: no(s) dia(s) útil(eis) anterior(es), no mesmo horário do encontro
  *   (limitado à janela). Encontro de segunda → lembrete na sexta, nunca no domingo.
- * - Menos de 1 dia: no horário exato; se cair antes da abertura do mesmo dia, envia na
- *   abertura (se ainda for antes do encontro); se cair fora da janela de outro jeito,
- *   não envia (retorna null), porque chegaria fora de hora ou atrasado.
+ * - Menos de 1 dia: no horário exato, se cair na janela comercial ou, no dia do
+ *   encontro, entre a abertura e as 21:00 (inclusive sábado e domingo); se cair antes
+ *   da abertura do mesmo dia, envia na abertura (se ainda for antes do encontro); fora
+ *   disso não envia (retorna null), porque chegaria fora de hora ou atrasado.
  */
 export function reminderSendTime(eventAt: Date, offsetMinutes: number, window: SendWindow) {
   const offset = Math.max(0, Math.round(offsetMinutes));
@@ -140,11 +175,11 @@ export function reminderSendTime(eventAt: Date, offsetMinutes: number, window: S
   }
 
   const due = new Date(eventAt.getTime() - offset * 60_000);
-  if (isWithinWindow(due, window)) return due;
   const dueLocal = localParts(due);
-  const sameDay =
-    dueLocal.year === event.year && dueLocal.month === event.month && dueLocal.day === event.day;
-  if (sameDay && window.days.includes(event.weekday) && dueLocal.minutes < start) {
+  const sameDay = sameLocalDay(dueLocal, event);
+  if (sameDay && dueLocal.minutes >= start && dueLocal.minutes <= meetingDayEnd(window)) return due;
+  if (isWithinWindow(due, window)) return due;
+  if (sameDay && dueLocal.minutes < start) {
     const opening = localDate(event.year, event.month, event.day, start);
     if (opening.getTime() < eventAt.getTime()) return opening;
   }

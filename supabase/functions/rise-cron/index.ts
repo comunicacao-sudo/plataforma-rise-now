@@ -2,7 +2,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.117.2";
 import {
-  WHATSAPP_SEND_INTERVAL_MS,
   deliverDigest,
   deliverNotification,
   enqueueNotification,
@@ -12,9 +11,24 @@ import {
   sleep,
   whatsappSettings,
 } from "../_shared/whatsapp-gateway.ts";
-import { renderTemplate } from "../_shared/whatsapp-templates.ts";
+import { renderTemplate, stageReleasedMessage } from "../_shared/whatsapp-templates.ts";
+import { saoPauloParts } from "../_shared/whatsapp-automations.ts";
 import { runAutomations } from "./automations.ts";
-import { isWithinWindow, sendWindowFromSettings } from "../_shared/send-window.ts";
+import {
+  isWithinMeetingReminderWindow,
+  isWithinWindow,
+  sendWindowFromSettings,
+} from "../_shared/send-window.ts";
+import {
+  GATEWAY_SEND_TIMEOUT_MS,
+  HOUR_MS,
+  RUN_BUDGET_MS,
+  gapThatFits,
+  prioritizeBatches,
+  privateSendBudget,
+  privateSendsInLastHour,
+  randomSendGap,
+} from "../_shared/send-pacing.ts";
 import { reconcileGoogleCancellations } from "../_shared/google-cancellations.ts";
 import { purgeTrash } from "../_shared/trash-purge.ts";
 
@@ -32,8 +46,6 @@ const admin = createClient(
   { auth: { persistSession: false, autoRefreshToken: false } },
 );
 
-/** Máximo de mensagens por execução (com 3,5 s de pausa ≈ 70 s de envio). */
-const MAX_SENDS_PER_RUN = 20;
 /** Etapas liberadas por data só geram aviso se a liberação aconteceu nesta janela. */
 const STAGE_RELEASE_WINDOW_MS = 24 * 3_600_000;
 
@@ -93,6 +105,9 @@ async function queueStageReleases(settings: any, now: Date) {
   // Só etapas com data de liberação recente: evita disparar em massa o histórico
   // de etapas antigas na primeira vez que o aviso for ligado.
   const windowStart = new Date(now.getTime() - STAGE_RELEASE_WINDOW_MS).toISOString();
+  // Também lê as etapas que ainda vão abrir HOJE: se houver, espera para avisar tudo junto.
+  const today = saoPauloParts(now);
+  const endOfToday = new Date(Date.UTC(today.year, today.month - 1, today.day + 1, 3, 0, 0));
   const { data: steps, error: stepError } = await admin
     .from("journey_steps")
     .select(
@@ -101,9 +116,11 @@ async function queueStageReleases(settings: any, now: Date) {
     .in("version_id", [...allVersionIds])
     .is("archived_at", null)
     .gt("release_at", windowStart)
-    .lte("release_at", now.toISOString());
+    .lt("release_at", endOfToday.toISOString());
   if (stepError) throw new Error(stepError.message);
   if (!steps?.length) return 0;
+  const releasedNow = (step: any) => Date.parse(step.release_at) <= now.getTime();
+  const dayOf = (step: any) => saoPauloParts(new Date(step.release_at)).isoDate;
 
   const userIds = [...new Set(enrollments.map((row: any) => row.mentee_id))];
   const { data: users } = await admin
@@ -116,23 +133,67 @@ async function queueStageReleases(settings: any, now: Date) {
     const user = userById.get(enrollment.mentee_id);
     if (!user?.phone) continue;
     const versions = versionsByEnrollment.get(enrollment.id) ?? new Set<string>();
-    for (const step of steps) {
-      if (!versions.has(step.version_id) || step.month_number > enrollment.current_month) continue;
-      if (step.access_scope === "cohort" && step.cohort_id !== enrollment.cohort_id) continue;
-      if (step.access_scope === "mentee" && step.mentee_id !== enrollment.mentee_id) continue;
-      const url = link({ view: "jornada", step: step.stable_key });
+    const eligible = steps.filter((step: any) => {
+      if (!versions.has(step.version_id) || step.month_number > enrollment.current_month)
+        return false;
+      if (step.access_scope === "cohort" && step.cohort_id !== enrollment.cohort_id) return false;
+      if (step.access_scope === "mentee" && step.mentee_id !== enrollment.mentee_id) return false;
+      return true;
+    });
+    // Ana, 29/11: etapas liberadas no mesmo dia para a mesma pessoa = UMA mensagem.
+    const byDay = new Map<string, any[]>();
+    for (const step of eligible.filter(releasedNow)) {
+      const list = byDay.get(dayOf(step)) ?? [];
+      list.push(step);
+      byDay.set(dayOf(step), list);
+    }
+    const laterToday = eligible.some((step: any) => !releasedNow(step));
+    for (const [day, released] of byDay) {
+      if (day === today.isoDate && laterToday) continue; // avisa junto com a próxima de hoje
+      // Etapas já avisadas não se repetem: confere a chave antiga (uma por etapa) e as
+      // mensagens do dia (a chave lista as etapas que cada mensagem cobriu).
+      const dayPrefix = `stage_released:${enrollment.id}:dia:${day}:`;
+      const [legacy, grouped] = await Promise.all([
+        admin
+          .from("whatsapp_notifications")
+          .select("idempotency_key")
+          .in(
+            "idempotency_key",
+            released.map((step: any) => `stage_released:${enrollment.id}:${step.stable_key}`),
+          ),
+        admin
+          .from("whatsapp_notifications")
+          .select("idempotency_key")
+          .like("idempotency_key", `${dayPrefix}%`),
+      ]);
+      if (legacy.error) throw new Error(legacy.error.message);
+      if (grouped.error) throw new Error(grouped.error.message);
+      const done = new Set<string>();
+      for (const row of legacy.data ?? []) done.add(String(row.idempotency_key).split(":").pop()!);
+      for (const row of grouped.data ?? [])
+        for (const key of String(row.idempotency_key).slice(dayPrefix.length).split(","))
+          done.add(key);
+      const pending = released.filter((step: any) => !done.has(String(step.stable_key)));
+      if (!pending.length) continue;
+      const url =
+        pending.length === 1
+          ? link({ view: "jornada", step: pending[0].stable_key })
+          : link({ view: "jornada" });
       const row = await enqueueNotification(admin, {
         eventType: "stage_released",
         recipientId: user.id,
         recipientRole: "mentee",
         phone: user.phone,
         referenceType: "journey_step",
-        referenceId: step.stable_key,
-        idempotencyKey: `stage_released:${enrollment.id}:${step.stable_key}`,
+        referenceId: pending[0].stable_key,
+        idempotencyKey: `${dayPrefix}${pending
+          .map((step: any) => String(step.stable_key))
+          .sort()
+          .join(",")}`,
         targetUrl: url,
-        message: renderTemplate("stage_released", settings.message_templates, {
+        message: stageReleasedMessage(settings.message_templates, {
           nome: firstName(user),
-          etapa: step.title,
+          etapas: pending.map((step: any) => step.title),
           link: url,
         }),
       });
@@ -257,8 +318,12 @@ async function queueMeetingReminders(settings: any, now: Date) {
   return queued;
 }
 
-/** Envia as pendentes em fila, uma por vez, com pausa entre elas. */
-async function deliverPending(now: Date, settings: any) {
+/**
+ * Envia as pendentes em fila, uma por vez, com pausa aleatória de 20 a 90 s entre elas
+ * (send-pacing.ts). No privado: no máximo 3 por execução e 30 por hora. Mensagens de
+ * grupo saem primeiro e não contam no limite do privado.
+ */
+async function deliverPending(now: Date, settings: any, startedAt: number) {
   // Uma execução interrompida pode ter entregue antes de cair: não reenvia às cegas.
   const uncertain = await admin
     .from("whatsapp_notifications")
@@ -289,7 +354,7 @@ async function deliverPending(now: Date, settings: any) {
   const { data: pending, error } = await admin
     .from("whatsapp_notifications")
     .select(
-      "id, phone, chat_id, message, updated_at, created_at, send_after, recipient_user_id, automation_id, reference_type, reference_id, digest_line",
+      "id, phone, chat_id, message, updated_at, created_at, send_after, recipient_user_id, automation_id, reference_type, reference_id, digest_line, source_scheduled_at",
     )
     .eq("status", "pending")
     .or(`send_after.is.null,send_after.lte.${nowIso}`)
@@ -297,11 +362,28 @@ async function deliverPending(now: Date, settings: any) {
     .limit(100);
   if (error) throw new Error(error.message);
 
+  // Lembretes "X antes" de encontro/1:1 podem sair até as 21h no dia do encontro.
+  const { data: meetingAutomations } = await admin
+    .from("whatsapp_automations")
+    .select("id")
+    .in("trigger", ["group_meeting_before", "booking_before"]);
+  const meetingAutomationIds = new Set<string>(
+    (meetingAutomations ?? []).map((row: any) => String(row.id)),
+  );
+  const meetingReminderSendable = (row: any) =>
+    !!row.automation_id &&
+    meetingAutomationIds.has(row.automation_id) &&
+    !!row.source_scheduled_at &&
+    isWithinMeetingReminderWindow(now, new Date(row.source_scheduled_at), window);
+
   // Fora do horário comercial nada novo sai; só termina de entregar o que foi colocado
   // na fila dentro da janela há poucos minutos (ex.: link de aula das 17:00).
   const spillLimit = now.getTime() - 15 * 60_000;
   let rows = (pending ?? []).filter(
-    (row: any) => inWindow || (!row.send_after && Date.parse(row.created_at) >= spillLimit),
+    (row: any) =>
+      inWindow ||
+      meetingReminderSendable(row) ||
+      (!row.send_after && Date.parse(row.created_at) >= spillLimit),
   );
 
   // "Horários liberados" repetidos para a mesma pessoa: fica só o mais recente.
@@ -335,13 +417,33 @@ async function deliverPending(now: Date, settings: any) {
     } else batches.push([row]);
   }
 
+  // Limite por hora no privado, somando as execuções anteriores.
+  const { data: recent, error: recentError } = await admin
+    .from("whatsapp_notifications")
+    .select("id, provider_message_id, sent_at")
+    .eq("status", "sent")
+    .is("chat_id", null)
+    .gt("sent_at", new Date(now.getTime() - HOUR_MS).toISOString());
+  if (recentError) throw new Error(recentError.message);
+  let privateBudget = privateSendBudget(privateSendsInLastHour(recent ?? [], now));
+
   const result = { sent: 0, failed: 0, held: (pending ?? []).length - rows.length };
-  for (const [index, batch] of batches.slice(0, MAX_SENDS_PER_RUN).entries()) {
-    if (index > 0) await sleep(WHATSAPP_SEND_INTERVAL_MS);
+  let attempted = 0;
+  for (const batch of prioritizeBatches(batches, meetingAutomationIds)) {
+    const isGroup = !!batch[0].chat_id;
+    if (!isGroup && privateBudget <= 0) continue;
+    if (attempted > 0) {
+      const gap = gapThatFits(Date.now() - startedAt, randomSendGap());
+      if (gap === null) break; // sem tempo nesta execução: o restante sai na próxima
+      await sleep(gap);
+    } else if (Date.now() - startedAt + GATEWAY_SEND_TIMEOUT_MS > RUN_BUDGET_MS) break;
     const outcome =
       batch.length > 1
         ? await deliverDigest(admin, batch)
         : await deliverNotification(admin, batch[0]);
+    if (outcome === "skipped") continue;
+    attempted += 1;
+    if (!isGroup) privateBudget -= 1;
     if (outcome === "sent") result.sent += 1;
     if (outcome === "failed") result.failed += 1;
   }
@@ -376,6 +478,7 @@ function sameSecret(a: string, b: string) {
 }
 
 Deno.serve(async (request: Request) => {
+  const startedAt = Date.now();
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
   const expected = await expectedCronSecret();
   const provided =
@@ -433,7 +536,7 @@ Deno.serve(async (request: Request) => {
         },
         { status: automationsFailed ? 500 : 200 },
       );
-    const { sent, failed, held } = await deliverPending(now, settings);
+    const { sent, failed, held } = await deliverPending(now, settings, startedAt);
     return Response.json(
       {
         ok: !automationsFailed,

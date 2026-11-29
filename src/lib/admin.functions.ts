@@ -67,6 +67,11 @@ export const updateEnrollment: any = createEdgeFunction("updateEnrollment");
 export const updateAccess: any = createEdgeFunction("updateAccess");
 export const setAccessArchived: any = createEdgeFunction("setAccessArchived");
 export const resetMemberPassword: any = createEdgeFunction("resetMemberPassword");
+/** Avisa a participante (na plataforma) que a entrega recebeu retorno da mentora. */
+export const notifySubmissionFeedback = createEdgeFunction<
+  { submissionId: string },
+  { ok: boolean; notified: boolean }
+>("notifySubmissionFeedback");
 
 export type AccessListView = "active" | "archived" | "duplicates";
 

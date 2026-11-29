@@ -170,3 +170,31 @@ export function renderTemplate(
     return variable === "link" ? value.trim() : value.replace(/\s+/g, " ").trim();
   });
 }
+
+/**
+ * Etapas liberadas no mesmo dia para a mesma pessoa saem em UMA mensagem (Ana, 29/11).
+ * Uma etapa: usa o texto do painel. Várias: lista as etapas em uma mensagem só.
+ */
+export function stageReleasedMessage(
+  custom: unknown,
+  variables: { nome?: string | null; etapas: string[]; link: string },
+) {
+  const titles = variables.etapas.map((title) => title.replace(/\s+/g, " ").trim()).filter(Boolean);
+  if (titles.length <= 1)
+    return renderTemplate("stage_released", custom, {
+      nome: variables.nome,
+      etapa: titles[0] ?? "Nova etapa",
+      link: variables.link,
+    });
+  const name = variables.nome?.replace(/\s+/g, " ").trim();
+  return [
+    name ? `Olá, ${name}! ✨` : "Olá! ✨",
+    "",
+    `${titles.length} novas etapas da sua jornada *RISE NOW* foram liberadas:`,
+    "",
+    ...titles.map((title) => `• *${title}*`),
+    "",
+    "Acesse aqui:",
+    variables.link.trim(),
+  ].join("\n");
+}

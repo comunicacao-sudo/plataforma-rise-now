@@ -43,6 +43,7 @@ import {
   createMember,
   filterDirectoryAccess,
   getDirectory,
+  notifySubmissionFeedback,
   setAccessArchived,
   type AccessListView,
   type RiseDirectory,
@@ -1149,6 +1150,9 @@ function ReviewScreen({
   const [note, setNote] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState(sub.status);
+  const [savedFeedback, setSavedFeedback] = useState((sub.feedback ?? "").trim());
+  const notifyFeedbackFn = useServerFn(notifySubmissionFeedback);
   const notes = useQuery({
     queryKey: ["mentor-notes", sub.enrollment_id],
     queryFn: async () => {
@@ -1162,38 +1166,69 @@ function ReviewScreen({
     },
   });
 
-  // Opening a sent delivery moves it into review.
-  useEffect(() => {
-    if (sub.status === "enviada") {
-      void supabase
-        .from("submissions")
-        .update({ status: "em_revisao" })
-        .eq("id", sub.id)
-        .then(() => qc.invalidateQueries({ queryKey: ["staff-submissions"] }));
-    }
-  }, [sub.id, sub.status, qc]);
-
-  async function save(status?: "em_andamento" | "concluida") {
+  // Abrir a entrega não muda o status (Ana, 29/11): só "Começar revisão" ou salvar o
+  // retorno movem para "em revisão".
+  async function startReview() {
     setBusy(true);
     setMsg("");
+    const { error } = await supabase
+      .from("submissions")
+      .update({ status: "em_revisao" })
+      .eq("id", sub.id);
+    setBusy(false);
+    if (error) return setMsg("Não foi possível começar a revisão. Tente de novo.");
+    setStatus("em_revisao");
+    await qc.invalidateQueries({ queryKey: ["staff-submissions"] });
+  }
+
+  async function save(nextStatus?: "em_andamento" | "concluida") {
+    setBusy(true);
+    setMsg("");
+    const text = feedback.trim();
     const { data: auth } = await supabase.auth.getUser();
     const patch: {
       feedback: string | null;
       reviewed_by: string | null;
       reviewed_at: string;
-      status?: "em_andamento" | "concluida";
+      status?: "em_revisao" | "em_andamento" | "concluida";
     } = {
-      feedback: feedback || null,
+      feedback: text || null,
       reviewed_by: auth.user?.id ?? null,
       reviewed_at: new Date().toISOString(),
     };
-    if (status) patch.status = status;
+    if (nextStatus) patch.status = nextStatus;
+    else if (status === "enviada") patch.status = "em_revisao";
     const { error } = await supabase.from("submissions").update(patch).eq("id", sub.id);
+    if (error) {
+      setBusy(false);
+      return setMsg("Não foi possível salvar.");
+    }
+    // Aprovar e pedir ajustes já avisam a participante (gatilho do banco). Retorno novo
+    // sem mudar o status também avisa, dentro da plataforma (sem WhatsApp).
+    const statusNotified = !!nextStatus && nextStatus !== status;
+    let warning = "";
+    let notified = false;
+    if (!statusNotified && text && text !== savedFeedback) {
+      try {
+        const result = await notifyFeedbackFn({ data: { submissionId: sub.id } });
+        notified = !!result?.notified;
+      } catch (notifyError) {
+        warning = userErrorMessage(
+          notifyError,
+          "Retorno salvo, mas não foi possível avisar a participante.",
+        );
+      }
+    }
     setBusy(false);
-    if (error) return setMsg("Não foi possível salvar.");
+    setSavedFeedback(text);
+    if (patch.status) setStatus(patch.status);
     await qc.invalidateQueries({ queryKey: ["staff-submissions"] });
-    if (status) onClose();
-    else setMsg("Retorno salvo.");
+    if (warning) return setMsg(warning);
+    if (nextStatus) onClose();
+    else
+      setMsg(
+        notified ? "Retorno salvo. A participante foi avisada na plataforma." : "Retorno salvo.",
+      );
   }
 
   async function addNote() {
@@ -1270,6 +1305,18 @@ function ReviewScreen({
               ) : null}
             </div>
           </div>
+          {status === "enviada" ? (
+            <div className="ops-row">
+              <button
+                className="button button--glass"
+                type="button"
+                disabled={busy}
+                onClick={() => void startReview()}
+              >
+                Começar revisão
+              </button>
+            </div>
+          ) : null}
           <Field label="Retorno para quem participa (aparece na tela da entrega)">
             <textarea rows={4} value={feedback} onChange={(e) => setFeedback(e.target.value)} />
           </Field>
@@ -2010,8 +2057,23 @@ function MembersPanel({ mode }: { mode: "students" | "access" }) {
       status?: "ativa" | "pausada" | "desativada";
     },
   ) {
-    await updateFn({ data: { enrollmentId, ...patch } });
-    await qc.invalidateQueries({ queryKey: ["directory"] });
+    setAccessMessage("");
+    try {
+      await updateFn({ data: { enrollmentId, ...patch } });
+      if (patch.status === "pausada") setAccessMessage("Acesso pausado.");
+      if (patch.status === "ativa") setAccessMessage("Acesso reativado.");
+      if (patch.status === "desativada") setAccessMessage("Acesso desativado.");
+    } catch (error) {
+      // Antes o erro sumia em silêncio: agora aparece para quem clicou.
+      const message = userErrorMessage(
+        error,
+        "Não foi possível salvar a alteração. Tente de novo.",
+      );
+      setAccessMessage(message);
+      window.alert(message);
+    } finally {
+      await qc.invalidateQueries({ queryKey: ["directory"] });
+    }
   }
   async function reset(email: string, name: string) {
     if (!window.confirm(`Enviar um link de nova senha para ${name}?`)) return;
@@ -2279,7 +2341,9 @@ function MembersPanel({ mode }: { mode: "students" | "access" }) {
                                     <button
                                       type="button"
                                       onClick={() =>
-                                        void update(enrollment.id, { status: "pausada" })
+                                        window.confirm(
+                                          `Pausar o acesso de ${entry.name}? A pessoa não conseguirá entrar na plataforma até ser reativada.`,
+                                        ) && void update(enrollment.id, { status: "pausada" })
                                       }
                                     >
                                       Pausar
@@ -2317,8 +2381,21 @@ function MembersPanel({ mode }: { mode: "students" | "access" }) {
                                     )
                                   )
                                     return;
-                                  await updateAccessFn({ data: { accessId: entry.id, enabled } });
-                                  await qc.invalidateQueries({ queryKey: ["directory"] });
+                                  try {
+                                    await updateAccessFn({ data: { accessId: entry.id, enabled } });
+                                    setAccessMessage(
+                                      enabled ? "Acesso ativado." : "Acesso revogado.",
+                                    );
+                                  } catch (error) {
+                                    const message = userErrorMessage(
+                                      error,
+                                      "Não foi possível alterar o acesso. Tente de novo.",
+                                    );
+                                    setAccessMessage(message);
+                                    window.alert(message);
+                                  } finally {
+                                    await qc.invalidateQueries({ queryKey: ["directory"] });
+                                  }
                                 }}
                               >
                                 {entry.status === "revogado" ? "Ativar acesso" : "Revogar acesso"}

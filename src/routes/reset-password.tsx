@@ -5,6 +5,7 @@ import { useEffect, useState, type FormEvent } from "react";
 
 import { NewPasswordScreen } from "@/components/rise-platform";
 import { supabase } from "@/integrations/supabase/client";
+import { isInviteLink } from "@/lib/auth-error";
 
 export const Route = createFileRoute("/reset-password")({
   head: () => ({
@@ -25,6 +26,11 @@ type ResetStatus = "checking" | "ready" | "expired" | "sent";
 function ResetPassword() {
   const navigate = useNavigate();
   const [status, setStatus] = useState<ResetStatus>("checking");
+  // Lido na primeira renderização: o Supabase limpa o "#…" do endereço logo depois.
+  const [invited] = useState(
+    () =>
+      typeof window !== "undefined" && isInviteLink(window.location.search, window.location.hash),
+  );
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -100,7 +106,7 @@ function ResetPassword() {
   }
 
   if (status === "ready") {
-    return <NewPasswordScreen recovery onDone={() => void navigate({ to: "/" })} />;
+    return <NewPasswordScreen recovery={!invited} onDone={() => void navigate({ to: "/" })} />;
   }
 
   return (
@@ -128,11 +134,17 @@ function ResetPassword() {
           </div>
 
           <div className="login-panel__copy">
-            <span className="eyebrow eyebrow--gold">Recuperação de acesso</span>
+            <span className="eyebrow eyebrow--gold">
+              {invited ? "Primeiro acesso" : "Recuperação de acesso"}
+            </span>
             {status === "checking" ? (
               <>
                 <h1>Verificando seu acesso.</h1>
-                <p>Estamos validando seu link de criação de senha.</p>
+                <p>
+                  {invited
+                    ? "Estamos validando seu convite para você criar sua senha."
+                    : "Estamos validando seu link de criação de senha."}
+                </p>
               </>
             ) : status === "sent" ? (
               <>
@@ -145,8 +157,9 @@ function ResetPassword() {
               <>
                 <h1>Este link não está mais válido.</h1>
                 <p>
-                  Ele pode ter expirado ou já ter sido utilizado. Solicite um novo link com o email
-                  cadastrado na RISE NOW para continuar com segurança.
+                  {invited
+                    ? "O link do convite vale por 1 hora e só pode ser usado uma vez. Informe abaixo o email em que você recebeu o convite para receber um novo link e criar sua senha, ou peça um novo convite à equipe RISE."
+                    : "Ele pode ter expirado ou já ter sido utilizado. Solicite um novo link com o email cadastrado na RISE NOW para continuar com segurança."}
                 </p>
               </>
             )}

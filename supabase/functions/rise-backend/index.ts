@@ -44,17 +44,13 @@ import {
 } from "./assessment.ts";
 import {
   WHATSAPP_ENGINE,
-  WHATSAPP_SEND_INTERVAL_MS,
-  deliverNotification,
   enqueueNotification,
   gatewayConfig,
   gatewayConfigured,
   getGatewayQrCode,
   getGatewaySession,
-  isGatewayReady,
   listGatewayGroups,
   sendGatewayText,
-  sleep,
   startGatewaySession,
   toChatId,
   whatsappSettings,
@@ -70,6 +66,7 @@ import {
 import {
   DEFAULT_AUTOMATIONS,
   TRIGGER_DEFINITIONS,
+  automationRetiredReason,
   renderAutomation,
   sanitizeAutomation,
 } from "../_shared/whatsapp-automations.ts";
@@ -507,6 +504,20 @@ async function getDirectory(c: Context) {
   };
 }
 
+/** Erros do convite (Supabase Auth, em inglês) em português claro. */
+function inviteErrorMessage(error: any) {
+  const code = String(error?.code ?? "");
+  const message = String(error?.message ?? "");
+  const status = Number(error?.status ?? 0);
+  if (code === "email_exists" || /already (been )?registered|already exists/i.test(message))
+    return "Este email já tem uma conta na plataforma. Use “Enviar nova senha” para a pessoa entrar.";
+  if (code === "over_email_send_rate_limit" || status === 429 || /rate limit/i.test(message))
+    return "Muitos convites enviados em pouco tempo. Aguarde alguns minutos e tente de novo.";
+  if (code === "email_address_invalid" || /invalid.*email|email.*invalid/i.test(message))
+    return "Este email não é válido. Confira o endereço e tente de novo.";
+  return "Não foi possível enviar o convite agora. Tente de novo em instantes.";
+}
+
 async function createMember(c: Context, d: any) {
   await requireStaff(c);
   if (!["mentee", "mentor"].includes(d.memberType)) throw new Error("Tipo de acesso inválido.");
@@ -537,8 +548,11 @@ async function createMember(c: Context, d: any) {
   );
   if (inviteRowError) throw new Error(inviteRowError.message);
   const appBase = env("APP_BASE_URL") ?? "https://board.mentoriarisenow.com.br";
+  // ?invited=1: a tela de senha mostra "Primeiro acesso" em vez de "Recuperação de acesso".
+  const inviteRedirect = new URL("/reset-password", appBase);
+  inviteRedirect.searchParams.set("invited", "1");
   const { data: created, error } = await c.admin.auth.admin.inviteUserByEmail(email, {
-    redirectTo: new URL("/reset-password", appBase).toString(),
+    redirectTo: inviteRedirect.toString(),
     data: {
       full_name: d.fullName,
       phone: d.phone ?? null,
@@ -548,7 +562,7 @@ async function createMember(c: Context, d: any) {
   });
   if (error || !created.user) {
     await c.admin.from("allowed_emails").update({ status: "revoked" }).eq("email", email);
-    return { ok: false, error: error?.message ?? "Não foi possível enviar o convite." };
+    return { ok: false, error: inviteErrorMessage(error) };
   }
   const { error: profileContactError } = await c.admin
     .from("profiles")
@@ -595,34 +609,8 @@ async function createMember(c: Context, d: any) {
     memberType: d.memberType,
     specialtyId: d.specialtyId ?? null,
   });
-  if (d.phone) {
-    try {
-      const settings = await whatsappSettings(c.admin);
-      if (settings?.enabled_account_created) {
-        const name = String(d.fullName).trim().split(/\s+/)[0] || "";
-        const link = new URL("/", appBase).toString();
-        await notifyNow([
-          {
-            eventType: "account_created",
-            recipientId: created.user.id,
-            recipientRole: d.memberType === "mentee" ? "mentee" : "mentor",
-            phone: d.phone,
-            referenceType: "profile",
-            referenceId: created.user.id,
-            idempotencyKey: `account_created:${created.user.id}`,
-            targetUrl: link,
-            message: renderTemplate("account_created", settings.message_templates, {
-              nome: name,
-              email,
-              link,
-            }),
-          },
-        ]);
-      }
-    } catch (notificationError) {
-      console.error("[WhatsApp] Account notification failed", notificationError);
-    }
-  }
+  // "Conta criada" por WhatsApp foi removido: no convite a pessoa ainda não autorizou o
+  // WhatsApp, então a mensagem nunca saía. O e-mail de convite cobre esse aviso.
   return { ok: true };
 }
 
@@ -699,6 +687,48 @@ async function updateAccess(c: Context, d: any) {
   return { ok: true };
 }
 
+/**
+ * Retorno salvo em uma entrega → aviso dentro da plataforma para a participante
+ * (Ana, 29/11). "Aprovar" e "Solicitar ajustes" já avisam pelo gatilho do banco
+ * (on_submission_reviewed); isto cobre o "Salvar retorno", que não muda o status.
+ * Sem WhatsApp.
+ */
+async function notifySubmissionFeedback(c: Context, d: any) {
+  await requireStaff(c);
+  const id = String(d?.submissionId ?? "");
+  if (!id) throw new Error("Entrega não informada.");
+  // Lê com a sessão de quem pediu: só avisa sobre entregas que essa pessoa pode ver.
+  const { data: sub, error } = await c.db
+    .from("submissions")
+    .select("id, feedback, enrollment:enrollments(mentee_id), deliverable:deliverables(title)")
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw new Error("Não foi possível conferir a entrega.");
+  if (!sub) throw new Error("Entrega não encontrada.");
+  const menteeId = sub.enrollment?.mentee_id;
+  if (!menteeId || !String(sub.feedback ?? "").trim()) return { ok: true, notified: false };
+  const title = "Sua entrega recebeu retorno da mentora";
+  const body = sub.deliverable?.title ?? "Entrega";
+  // Vários cliques em "Salvar retorno" não viram vários avisos: um aviso não lido basta.
+  const { data: unread, error: unreadError } = await c.admin
+    .from("notifications")
+    .select("id")
+    .eq("user_id", menteeId)
+    .eq("type", "submission")
+    .eq("title", title)
+    .eq("body", body)
+    .is("read_at", null)
+    .limit(1);
+  if (unreadError) throw new Error("Retorno salvo, mas não foi possível avisar a participante.");
+  if (unread?.length) return { ok: true, notified: false };
+  const { error: insertError } = await c.admin
+    .from("notifications")
+    .insert({ user_id: menteeId, type: "submission", title, body, link: "entregas" });
+  if (insertError) throw new Error("Retorno salvo, mas não foi possível avisar a participante.");
+  await audit(c, "submission_feedback_notified", id);
+  return { ok: true, notified: true };
+}
+
 type ArchivedEnrollmentState = { id: string; status: string };
 
 async function setAccessArchived(c: Context, d: any) {
@@ -731,28 +761,13 @@ async function resetMemberPassword(c: Context, d: any) {
 }
 
 /**
- * Registra as notificações e tenta enviá-las já, em fila, com pausa entre mensagens.
- * Se o número estiver desconectado, elas ficam pendentes e o rise-cron reenvia depois.
+ * Registra as notificações na fila. O envio fica só com o rise-cron, que respeita o
+ * ritmo anti-bloqueio (pausa aleatória de 20 a 90 s e no máximo 30 por hora no privado).
+ * Ana, 29/11: nada de rajadas saindo direto daqui.
  */
-async function notifyNow(inputs: NotificationInput[]) {
+async function queueNotifications(inputs: NotificationInput[]) {
   if (!gatewayConfigured() || !inputs.length) return;
-  const rows = [];
-  for (const input of inputs) {
-    const row = await enqueueNotification(admin, input);
-    if (row) rows.push(row);
-  }
-  if (!rows.length) return;
-  const delivery = (async () => {
-    if (!(await isGatewayReady())) return;
-    for (const [index, row] of rows.entries()) {
-      if (index > 0) await sleep(WHATSAPP_SEND_INTERVAL_MS);
-      await deliverNotification(admin, row);
-    }
-  })().catch((error) => console.error("[WhatsApp] Delivery failed", error));
-  // Entrega em segundo plano: a resposta para a usuária não espera a fila de envio.
-  const runtime = (globalThis as any).EdgeRuntime;
-  if (runtime?.waitUntil) runtime.waitUntil(delivery);
-  else await delivery;
+  for (const input of inputs) await enqueueNotification(admin, input);
 }
 
 async function whatsappProfile(userId: string) {
@@ -775,9 +790,10 @@ async function notifyStageCompleted(enrollmentId: string, menteeId: string, step
   try {
     if (!gatewayConfigured()) return;
     const settings = await whatsappSettings(admin);
-    const toMentee = !!settings?.enabled_stage_completed_mentee;
+    // O parabéns à própria participante (enabled_stage_completed_mentee) foi desligado.
+    // Ana, 29/11: ruído e cara de spam. Só as mentoras recebem o aviso.
     const toMentors = !!settings?.enabled_stage_completed_mentor;
-    if (!toMentee && !toMentors) return;
+    if (!toMentors) return;
 
     const [{ data: step }, mentee] = await Promise.all([
       admin
@@ -791,26 +807,8 @@ async function notifyStageCompleted(enrollmentId: string, menteeId: string, step
     ]);
     const title = step?.title ?? "Etapa da jornada";
     const base = gatewayConfig().appBase;
-    const menteeLink = buildLink(base, { view: "jornada", step: stepKey });
     const mentorLink = buildLink(base, { view: "gestao-jornada", step: stepKey });
     const inputs: NotificationInput[] = [];
-
-    if (toMentee && mentee)
-      inputs.push({
-        eventType: "stage_completed_mentee",
-        recipientId: mentee.id,
-        recipientRole: "mentee",
-        phone: mentee.phone,
-        referenceType: "journey_step",
-        referenceId: stepKey,
-        idempotencyKey: `stage_completed_mentee:${enrollmentId}:${stepKey}`,
-        targetUrl: menteeLink,
-        message: renderTemplate("stage_completed_mentee", settings?.message_templates, {
-          nome: mentee.name,
-          etapa: title,
-          link: menteeLink,
-        }),
-      });
 
     if (toMentors) {
       const mentorIds = new Set<string>();
@@ -846,7 +844,7 @@ async function notifyStageCompleted(enrollmentId: string, menteeId: string, step
         });
       }
     }
-    await notifyNow(inputs);
+    await queueNotifications(inputs);
   } catch (error) {
     console.error("[WhatsApp] Stage completion notification failed", error);
   }
@@ -4745,11 +4743,13 @@ async function automationAction(c: Context, action: string, d: any) {
       return { ok: false, error: "Configure o WhatsApp no servidor antes de ligar automações." };
     const { data: current } = await c.admin
       .from("whatsapp_automations")
-      .select("audience")
+      .select("audience, trigger")
       .is("deleted_at", null)
       .eq("id", d.id)
       .maybeSingle();
     if (!current) return { ok: false, error: "Automação não encontrada." };
+    const retired = automationRetiredReason(current.trigger, current.audience);
+    if (enabled && retired) return { ok: false, error: retired };
     if (enabled && current.audience === "group") {
       const settings = await whatsappSettings(c.admin);
       if (!settings?.group_chat_id)
@@ -5193,6 +5193,7 @@ async function handleRequest(request: Request): Promise<Response> {
     )
       result = await myWhatsAppConsent(c, action, d);
     else if (groups.profile.has(action)) result = await getMentorDirectory(c);
+    else if (action === "notifySubmissionFeedback") result = await notifySubmissionFeedback(c, d);
     else if (groups.admin.has(action))
       result =
         action === "getDirectory"
