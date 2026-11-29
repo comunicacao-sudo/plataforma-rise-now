@@ -58,6 +58,13 @@ export type RiseDirectory = {
     phone: string | null;
     contactEmail: string | null;
   }>;
+  /** "RISE 90 parado": sem atualização há 14+ dias ou sem objetivo a partir do mês 4. */
+  rise90Stale?: Array<{
+    enrollmentId: string;
+    name: string;
+    reason: "stale" | "no_goal";
+    days: number | null;
+  }>;
 };
 
 export const getDirectory = createEdgeFunction<undefined, RiseDirectory>("getDirectory");

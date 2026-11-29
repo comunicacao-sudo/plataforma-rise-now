@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useJourneyContentLibrary } from "@/components/journey-content";
 import { JourneySprout } from "@/components/journey-sprout";
 import { NextMeetingMini } from "@/components/rise-ops";
-import { useMyProfile } from "@/components/rise-extras";
+import { Rise90TodayCard, useMyProfile } from "@/components/rise-extras";
 import { statusLabels, type TrailDeliverable } from "@/components/rise-trail";
 import { SPROUT_PHASE_LABEL, sproutStage } from "@/lib/sprout-stage";
 
@@ -76,12 +76,17 @@ export function TodaySummary({
   onMentors,
   onOpenLesson,
   deliverable,
+  enrollmentId = null,
+  onRise90,
 }: {
   onAgenda: () => void;
   onJourney: () => void;
   onMentors: () => void;
   onOpenLesson: (stepKey: string, contentId?: string | null) => void;
   deliverable: TrailDeliverable | null;
+  /** Matrícula da participante: mostra o quadro "Seu RISE 90". */
+  enrollmentId?: string | null;
+  onRise90?: () => void;
 }) {
   const library = useJourneyContentLibrary(true);
   const resume = library.data?.resume ?? null;
@@ -171,6 +176,9 @@ export function TodaySummary({
         <div className="today-summary__meeting">
           <NextMeetingMini onAgenda={onAgenda} />
         </div>
+        {enrollmentId && onRise90 ? (
+          <Rise90TodayCard enrollmentId={enrollmentId} onOpen={onRise90} />
+        ) : null}
         {note ? (
           <article className="today-summary__card today-summary__note">
             <small>Do seu caderno · {note.stageTitle}</small>

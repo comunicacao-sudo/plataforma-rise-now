@@ -19,6 +19,7 @@ import { NextMeetingMini } from "@/components/rise-ops";
 import type { Trail, TrailLesson } from "@/components/rise-trail";
 import type { JourneyContentItem, JourneyResume, NotebookEntry } from "@/lib/content.functions";
 import { formatMinutes, lessonMinutes } from "@/lib/journey-duration";
+import { forecastText } from "@/lib/journey-forecast";
 import {
   buildJourneyTimelineItems,
   isJourneyTimelineItemDisabled,
@@ -61,6 +62,10 @@ function KindIcon({ kind }: { kind: StepKind }) {
 
 const shortDate = (value: string) =>
   new Date(value).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+
+/** " · 14/12" com data marcada; " · Previsto: 14 a 23/12" só com previsão; senão nada. */
+const dateSuffix = (scheduled: string | null, forecast: string | null) =>
+  scheduled ? ` · ${shortDate(scheduled)}` : forecast ? ` · ${forecast}` : "";
 
 const clock = (seconds: number) =>
   `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
@@ -131,6 +136,8 @@ export function JourneyHub({
     const watched = videos.filter((video) => video.completed).length;
     const scheduled = content?.scheduledAt ?? null;
     const future = scheduled ? Date.parse(scheduled) > Date.now() : false;
+    // Sem data marcada, a previsão da mentora ("Previsto: 14 a 23/12").
+    const forecast = forecastText(content?.forecastLabel);
     const minutes = videos.reduce((sum, video) => sum + (video.durationMinutes ?? 0), 0);
     const meta =
       kind === "video" && videos.length > 1
@@ -138,13 +145,9 @@ export function JourneyHub({
         : kind === "video" && content?.durationMinutes
           ? `${content.durationMinutes} min`
           : kind === "one"
-            ? scheduled
-              ? `Sessão com sua mentora · ${shortDate(scheduled)}`
-              : "Sessão com sua mentora"
+            ? `Sessão com sua mentora${dateSuffix(scheduled, forecast)}`
             : kind === "live"
-              ? scheduled
-                ? `Encontro da turma · ${shortDate(scheduled)}`
-                : "Encontro da turma"
+              ? `Encontro da turma${dateSuffix(scheduled, forecast)}`
               : item.label;
     if (item.completed)
       return {
@@ -169,7 +172,7 @@ export function JourneyHub({
         kind,
         meta,
         status: "locked",
-        statusLabel: when ? `Libera em ${shortDate(when)}` : "Em breve",
+        statusLabel: when ? `Libera em ${shortDate(when)}` : (forecast ?? "Em breve"),
         progress: null,
         action: null,
       };

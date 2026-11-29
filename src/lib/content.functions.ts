@@ -84,6 +84,8 @@ export type JourneyContentItem = {
     questions: StageQuestion[];
   }>;
   scheduledAt: string | null;
+  /** Previsão escrita pela mentora ("14 a 23/12"), sem o prefixo "Previsto:". */
+  forecastLabel?: string | null;
   releaseAt: string | null;
   topics: string[];
   materials: JourneyMaterial[];
@@ -232,6 +234,7 @@ export type MentorContentOverview = {
       format: string;
       monthNumber: number;
       scheduledAt: string | null;
+      forecastLabel?: string | null;
       releaseAt: string | null;
       position: number;
       items: StageContentItem[];

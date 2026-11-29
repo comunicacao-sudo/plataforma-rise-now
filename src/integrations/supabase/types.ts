@@ -869,6 +869,7 @@ export type Database = {
           description: string
           duration_minutes: number | null
           format: string
+          forecast_label: string | null
           id: string
           impact_highlight: string
           impact_lead: string
@@ -902,6 +903,7 @@ export type Database = {
           description?: string
           duration_minutes?: number | null
           format: string
+          forecast_label?: string | null
           id?: string
           impact_highlight?: string
           impact_lead?: string
@@ -935,6 +937,7 @@ export type Database = {
           description?: string
           duration_minutes?: number | null
           format?: string
+          forecast_label?: string | null
           id?: string
           impact_highlight?: string
           impact_lead?: string
@@ -1643,6 +1646,44 @@ export type Database = {
         }
         Relationships: []
       }
+      rise90_checkins: {
+        Row: {
+          author_id: string
+          created_at: string
+          enrollment_id: string
+          id: string
+          mood: Database["public"]["Enums"]["rise90_checkin_mood"]
+          next_step: string | null
+          progress: number
+        }
+        Insert: {
+          author_id?: string
+          created_at?: string
+          enrollment_id: string
+          id?: string
+          mood: Database["public"]["Enums"]["rise90_checkin_mood"]
+          next_step?: string | null
+          progress: number
+        }
+        Update: {
+          author_id?: string
+          created_at?: string
+          enrollment_id?: string
+          id?: string
+          mood?: Database["public"]["Enums"]["rise90_checkin_mood"]
+          next_step?: string | null
+          progress?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rise90_checkins_enrollment_id_fkey"
+            columns: ["enrollment_id"]
+            isOneToOne: false
+            referencedRelation: "enrollments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       rise90_goals: {
         Row: {
           created_at: string
@@ -1657,6 +1698,7 @@ export type Database = {
           progress_pct: number
           target_value: number | null
           title: string
+          updated_at: string
         }
         Insert: {
           created_at?: string
@@ -1671,6 +1713,7 @@ export type Database = {
           progress_pct?: number
           target_value?: number | null
           title: string
+          updated_at?: string
         }
         Update: {
           created_at?: string
@@ -1685,6 +1728,7 @@ export type Database = {
           progress_pct?: number
           target_value?: number | null
           title?: string
+          updated_at?: string
         }
         Relationships: [
           {
@@ -1704,6 +1748,7 @@ export type Database = {
           id: string
           position: number
           title: string
+          updated_at: string
         }
         Insert: {
           created_at?: string
@@ -1712,6 +1757,7 @@ export type Database = {
           id?: string
           position?: number
           title: string
+          updated_at?: string
         }
         Update: {
           created_at?: string
@@ -1720,6 +1766,7 @@ export type Database = {
           id?: string
           position?: number
           title?: string
+          updated_at?: string
         }
         Relationships: [
           {
@@ -2030,6 +2077,7 @@ export type Database = {
       invite_status: "approved" | "revoked"
       meeting_kind: "grupo" | "individual"
       note_visibility: "mentee_private" | "mentor_private" | "shared"
+      rise90_checkin_mood: "advanced" | "stalled" | "blocked"
       submission_status:
         | "nao_iniciada"
         | "em_andamento"
@@ -2168,6 +2216,7 @@ export const Constants = {
       invite_status: ["approved", "revoked"],
       meeting_kind: ["grupo", "individual"],
       note_visibility: ["mentee_private", "mentor_private", "shared"],
+      rise90_checkin_mood: ["advanced", "stalled", "blocked"],
       submission_status: [
         "nao_iniciada",
         "em_andamento",

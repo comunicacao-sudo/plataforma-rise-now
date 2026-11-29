@@ -20,6 +20,9 @@ import { useEffect, useRef, useState } from "react";
 import { queueNoteSave } from "@/lib/note-save-queue";
 import { supabase } from "@/integrations/supabase/client";
 import { liveJourneyQueryOptions } from "@/lib/journey-sync";
+import { stepDateLabel } from "@/lib/journey-forecast";
+import { findJourneyContentForLesson } from "@/lib/journey-navigation";
+import type { JourneyContentItem } from "@/lib/content.functions";
 import { CalendarButtons, MaterialsList } from "@/components/rise-extras";
 
 export type TrailLesson = {
@@ -487,10 +490,13 @@ export function LessonScreen({
   lesson,
   trail,
   onClose,
+  forecastLabel = null,
 }: {
   lesson: TrailLesson;
   trail: Trail;
   onClose: () => void;
+  /** Previsão da etapa na jornada, mostrada enquanto não há data marcada. */
+  forecastLabel?: string | null;
 }) {
   const qc = useQueryClient();
   const [completed, setCompleted] = useState(lesson.completed);
@@ -542,7 +548,11 @@ export function LessonScreen({
               <span className="eyebrow eyebrow--gold">
                 {meetingPast ? "Encontro realizado" : "Sala de espera"}
               </span>
-              <h2>{formatWhen(lesson.scheduledAt)}</h2>
+              <h2>
+                {lesson.scheduledAt
+                  ? formatWhen(lesson.scheduledAt)
+                  : stepDateLabel(null, forecastLabel, "Data a confirmar")}
+              </h2>
               <p>
                 {meetingPast
                   ? "A gravação aparecerá aqui assim que for disponibilizada."
@@ -862,11 +872,14 @@ export function TrailAgenda({
   trail,
   onOpen,
   doneTitles = [],
+  journeyItems = [],
 }: {
   trail: Trail;
   onOpen: (l: TrailLesson) => void;
   /** Títulos de encontros que já aconteceram: não voltam como "Data a confirmar" (F8). */
   doneTitles?: string[];
+  /** Etapas da jornada ao vivo: trazem a previsão ("Previsto: 14 a 23/12") pelo título. */
+  journeyItems?: JourneyContentItem[];
 }) {
   const done = new Set(doneTitles.map((t) => t.trim().toLowerCase()));
   const meetings = trail.phases
@@ -900,7 +913,12 @@ export function TrailAgenda({
               </span>
               <h2>{m.title}</h2>
               <p>
-                {m.mentor} · {d ? formatWhen(m.scheduledAt) : "Data a confirmar"}
+                {m.mentor} ·{" "}
+                {stepDateLabel(
+                  d ? formatWhen(m.scheduledAt) : null,
+                  findJourneyContentForLesson(m, journeyItems)?.forecastLabel,
+                  "Data a confirmar",
+                )}
               </p>
             </div>
             <button

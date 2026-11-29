@@ -33,6 +33,8 @@ export type JourneyDraftStep = {
   resourceUrl: string | null;
   scheduledAt: string | null;
   calendarScheduledAt?: string | null;
+  /** Previsão escrita pela mentora ("14 a 23/12"); a tela acrescenta "Previsto:". */
+  forecastLabel?: string | null;
   releaseAt: string | null;
   completionRule: (typeof completionRules)[number];
   required: boolean;
@@ -70,6 +72,7 @@ export type NextJourneyStep = {
   resourceId?: string | null;
   resourceUrl?: string | null;
   scheduledAt?: string | null;
+  forecastLabel?: string | null;
   releaseAt?: string | null;
   progressStatus?: "not_started" | "in_progress" | "awaiting_confirmation" | "completed";
   hasStageContent?: boolean;

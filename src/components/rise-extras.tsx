@@ -36,6 +36,16 @@ import {
   whatsappConsentText,
 } from "../../supabase/functions/_shared/whatsapp-consent-text";
 import { applyRiseTheme, normalizeRiseTheme } from "@/lib/theme";
+import {
+  RISE90_MOOD_LABELS,
+  RISE90_NEXT_STEP_MAX_LENGTH,
+  checkinProgress,
+  rise90CheckinDue,
+  rise90Cycle,
+  shortDayMonth,
+  snapProgress,
+  type Rise90CheckinMood,
+} from "@/lib/rise90";
 import { userErrorMessage } from "@/lib/user-error";
 
 /* ================= Calendar ================= */
@@ -429,16 +439,56 @@ function useGoals(enrollmentId: string | null) {
   });
 }
 
-function cycle(goals: Goal[]) {
-  if (!goals.length) return { day: 0, left: 90, pct: 0 };
-  const start = Math.min(...goals.map((g) => Date.parse(g.created_at)));
-  const day = Math.min(90, Math.max(1, Math.floor((Date.now() - start) / 86400000) + 1));
-  const pct = Math.round(goals.reduce((s, g) => s + g.progress_pct, 0) / goals.length);
-  return { day, left: 90 - day, pct };
+type Rise90Checkin = {
+  id: string;
+  mood: Rise90CheckinMood;
+  progress: number;
+  next_step: string | null;
+  created_at: string;
+};
+
+/** Últimos check-ins semanais (mais recente primeiro). */
+function useRise90Checkins(enrollmentId: string | null) {
+  return useQuery({
+    queryKey: ["rise90-checkins", enrollmentId],
+    enabled: !!enrollmentId,
+    retry: 1,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("rise90_checkins")
+        .select("id, mood, progress, next_step, created_at")
+        .eq("enrollment_id", enrollmentId!)
+        .order("created_at", { ascending: false })
+        .limit(5);
+      if (error) throw error;
+      return (data ?? []) as Rise90Checkin[];
+    },
+  });
+}
+
+/**
+ * Resumo do RISE 90 para a tela Hoje e para a página: ciclo, progresso, último check-in e
+ * se o check-in da semana está pendente. Sem a tabela de check-ins (falha na leitura),
+ * nada é pedido: o check-in só aparece quando dá para gravar.
+ */
+export function useRise90Summary(enrollmentId: string | null) {
+  const goals = useGoals(enrollmentId);
+  const checkins = useRise90Checkins(enrollmentId);
+  const list = goals.data ?? [];
+  const last = checkins.data?.[0] ?? null;
+  return {
+    isLoading: goals.isLoading,
+    isError: goals.isError,
+    goals: list,
+    cycle: rise90Cycle(list),
+    lastCheckin: last,
+    checkinAvailable: checkins.isSuccess,
+    checkinDue: checkins.isSuccess && rise90CheckinDue(list.length > 0, last?.created_at),
+  };
 }
 
 function CycleRuler({ goals }: { goals: Goal[] }) {
-  const c = cycle(goals);
+  const c = rise90Cycle(goals);
   return (
     <section className="x-ruler page-width">
       <div className="x-ruler__head">
@@ -928,10 +978,230 @@ function SharedGuidance({ enrollmentId }: { enrollmentId: string }) {
   );
 }
 
+/**
+ * Check-in semanal de 1 minuto (Ana, 29/11): como foi a semana, quanto do objetivo já
+ * está concluído (atualiza as metas como o controle da própria meta) e o próximo passo.
+ */
+function Rise90WeeklyCheckin({
+  enrollmentId,
+  goals,
+  onDone,
+}: {
+  enrollmentId: string;
+  goals: Goal[];
+  onDone: () => void;
+}) {
+  const qc = useQueryClient();
+  const [mood, setMood] = useState<Rise90CheckinMood | null>(null);
+  const [values, setValues] = useState<Record<string, number>>(() =>
+    Object.fromEntries(goals.map((g) => [g.id, snapProgress(g.progress_pct)])),
+  );
+  const [nextStep, setNextStep] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState("");
+  const several = goals.length > 1;
+
+  async function save() {
+    if (saving) return;
+    if (!mood) return setProblem("Conte como foi a semana para registrar o check-in.");
+    setSaving(true);
+    setProblem("");
+    try {
+      for (const goal of goals) {
+        const value = values[goal.id] ?? goal.progress_pct;
+        if (value === goal.progress_pct) continue;
+        const { error } = await supabase
+          .from("rise90_goals")
+          .update({ progress_pct: value })
+          .eq("id", goal.id);
+        if (error) throw error;
+      }
+      const { error } = await supabase.from("rise90_checkins").insert({
+        enrollment_id: enrollmentId,
+        mood,
+        progress: checkinProgress(goals.map((g) => values[g.id] ?? g.progress_pct)),
+        next_step: nextStep.trim().slice(0, RISE90_NEXT_STEP_MAX_LENGTH) || null,
+      });
+      if (error) throw error;
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["rise90", enrollmentId] }),
+        qc.invalidateQueries({ queryKey: ["rise90-checkins", enrollmentId] }),
+      ]);
+      onDone();
+    } catch {
+      setProblem(
+        "Não foi possível salvar o check-in. Suas respostas continuam aqui; tente de novo.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section
+      id="rise90-checkin"
+      className="rise90-checkin page-width"
+      aria-labelledby="rise90-checkin-title"
+    >
+      <span className="eyebrow eyebrow--gold">Check-in da semana · 1 minuto</span>
+      <h2 id="rise90-checkin-title">Como está o seu RISE 90?</h2>
+      <fieldset className="rise90-checkin__group">
+        <legend>Como foi a semana no seu objetivo?</legend>
+        <div className="rise90-checkin__moods" role="radiogroup">
+          {(Object.keys(RISE90_MOOD_LABELS) as Rise90CheckinMood[]).map((key) => (
+            <button
+              key={key}
+              type="button"
+              role="radio"
+              aria-checked={mood === key}
+              className={mood === key ? "is-active" : ""}
+              onClick={() => setMood(key)}
+            >
+              {RISE90_MOOD_LABELS[key]}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+      <fieldset className="rise90-checkin__group">
+        <legend>Quanto do objetivo você já sente concluído?</legend>
+        {goals.map((goal) => {
+          const value = values[goal.id] ?? goal.progress_pct;
+          return (
+            <label key={goal.id} className="rise90-checkin__range">
+              <span>
+                {several ? <em>{goal.title}</em> : null}
+                <strong>{value}%</strong>
+              </span>
+              <input
+                className="x-range"
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={value}
+                onChange={(e) =>
+                  setValues((current) => ({
+                    ...current,
+                    [goal.id]: snapProgress(Number(e.target.value)),
+                  }))
+                }
+                aria-label={several ? `Concluído em ${goal.title}` : "Concluído do objetivo"}
+              />
+            </label>
+          );
+        })}
+      </fieldset>
+      <label className="rise90-checkin__group rise90-checkin__next">
+        <span>
+          O que vai fazer na próxima semana? <small>(opcional)</small>
+        </span>
+        <textarea
+          rows={2}
+          value={nextStep}
+          maxLength={RISE90_NEXT_STEP_MAX_LENGTH}
+          onChange={(e) => setNextStep(e.target.value)}
+          placeholder="Ex.: conversar com minha liderança sobre o projeto"
+        />
+        <small className="rise90-checkin__count">
+          {nextStep.length}/{RISE90_NEXT_STEP_MAX_LENGTH}
+        </small>
+      </label>
+      {problem ? (
+        <p className="form-message" role="alert">
+          {problem}
+        </p>
+      ) : null}
+      <button
+        className="button button--primary"
+        type="button"
+        disabled={saving}
+        onClick={() => void save()}
+      >
+        {saving ? "Salvando…" : "Registrar check-in"}
+      </button>
+    </section>
+  );
+}
+
+/**
+ * Tela Hoje · "Seu RISE 90" (Ana, 29/11): dia do ciclo, progresso, objetivo e o aviso de
+ * check-in da semana pendente. Sem meta, convida a desenhar o objetivo de 90 dias.
+ */
+export function Rise90TodayCard({
+  enrollmentId,
+  onOpen,
+}: {
+  enrollmentId: string;
+  onOpen: () => void;
+}) {
+  const summary = useRise90Summary(enrollmentId);
+  if (summary.isLoading || summary.isError) return null;
+  const goal = summary.goals[0];
+  if (!goal)
+    return (
+      <button type="button" className="today-summary__card today-summary__rise90" onClick={onOpen}>
+        <small>Seu RISE 90</small>
+        <b>Comece a desenhar o seu objetivo de 90 dias</b>
+        <span className="today-summary__cta">Abrir RISE 90 →</span>
+      </button>
+    );
+  const { day, pct } = summary.cycle;
+  return (
+    <button
+      type="button"
+      className={`today-summary__card today-summary__rise90${summary.checkinDue ? " is-due" : ""}`}
+      onClick={onOpen}
+      aria-label={`Seu RISE 90: dia ${day} de 90, ${pct}% concluído${
+        summary.checkinDue ? ", check-in da semana pendente" : ""
+      }. Atualizar meu RISE 90`}
+    >
+      <small>Seu RISE 90</small>
+      <b className="today-summary__rise90-title" title={goal.title}>
+        {goal.title}
+      </b>
+      <span className="today-summary__rise90-stats">
+        <strong>Dia {day}</strong> de 90 · <strong>{pct}%</strong> concluído
+      </span>
+      <span className="today-summary__rise90-bar" aria-hidden="true">
+        <i style={{ width: `${pct}%` }} />
+      </span>
+      {summary.checkinDue ? (
+        <span className="today-summary__rise90-due">Check-in da semana pendente</span>
+      ) : null}
+      <span className="today-summary__cta">Atualizar meu RISE 90 →</span>
+    </button>
+  );
+}
+
+/** Mentora: últimos check-ins semanais da participante. */
+function StaffCheckins({ enrollmentId }: { enrollmentId: string }) {
+  const { data = [], isSuccess } = useRise90Checkins(enrollmentId);
+  if (!isSuccess) return null;
+  return (
+    <section className="rise90-staff-checkins" aria-label="Check-ins semanais">
+      <h3>Check-ins semanais</h3>
+      {data.length ? (
+        data.slice(0, 3).map((item) => (
+          <article key={item.id} className="x-note">
+            <small>
+              {shortDayMonth(item.created_at)} · {RISE90_MOOD_LABELS[item.mood]} · {item.progress}%
+            </small>
+            {item.next_step ? <p>Próxima semana: {item.next_step}</p> : null}
+          </article>
+        ))
+      ) : (
+        <p className="ops-muted">Nenhum check-in ainda.</p>
+      )}
+    </section>
+  );
+}
+
 export function Rise90Live({ enrollmentId }: { enrollmentId: string }) {
-  const { data: goals = [], isLoading } = useGoals(enrollmentId);
+  const summary = useRise90Summary(enrollmentId);
+  const { goals, isLoading, lastCheckin } = summary;
   const [editing, setEditing] = useState<Goal | "new" | null>(null);
   const [trashOpen, setTrashOpen] = useState(false);
+  const [justCheckedIn, setJustCheckedIn] = useState(false);
   return (
     <main className="inner-page inner-page--section-hero rise90-page">
       <SectionHero
@@ -939,6 +1209,20 @@ export function Rise90Live({ enrollmentId }: { enrollmentId: string }) {
         phrase="Noventa dias de intenção consistente transformam o seu próximo nível"
       />
       <CycleRuler goals={goals} />
+      {summary.checkinDue ? (
+        <Rise90WeeklyCheckin
+          key={goals.map((g) => g.id).join(",")}
+          enrollmentId={enrollmentId}
+          goals={goals}
+          onDone={() => setJustCheckedIn(true)}
+        />
+      ) : null}
+      {lastCheckin ? (
+        <p className="rise90-last-checkin page-width" role="status">
+          {justCheckedIn ? "Check-in registrado. Até a próxima semana! " : ""}
+          Último check-in: {shortDayMonth(lastCheckin.created_at)}
+        </p>
+      ) : null}
       <section className="goal-list page-width">
         {goals.map((g) => (
           <GoalCard
@@ -997,6 +1281,7 @@ export function Rise90StaffContent({ enrollmentId, name }: { enrollmentId: strin
       <h2>{name}</h2>
       <MenteeContactCard enrollmentId={enrollmentId} />
       <CycleRuler goals={goals} />
+      <StaffCheckins enrollmentId={enrollmentId} />
       <div className="goal-list">
         {goals.map((g) => (
           <GoalCard key={g.id} goal={g} enrollmentId={enrollmentId} editable={false} />

@@ -56,6 +56,7 @@ export function journeyStepSignature(step: JourneyDraftStep) {
     resourceId: cleanNullableText(step.resourceId),
     resourceUrl: cleanNullableText(step.resourceUrl),
     scheduledAt: step.scheduledAt ?? null,
+    forecastLabel: cleanNullableText(step.forecastLabel ?? null),
     releaseAt: step.releaseAt ?? null,
     completionRule: step.completionRule,
     required: step.required,

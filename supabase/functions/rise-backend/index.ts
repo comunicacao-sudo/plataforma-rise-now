@@ -26,6 +26,7 @@ import { authorizedDriveAccess, googleDriveScope, hasDriveScope } from "../_shar
 import { computeBookingSlots } from "../_shared/booking-slots.ts";
 import { contentRequestAllowed } from "../_shared/content-access.ts";
 import { journeyProgressByEnrollment } from "../_shared/journey-progress.ts";
+import { listRise90Stale } from "../_shared/rise90-stale.ts";
 import { publicErrorMessage, withAllowedOrigin } from "../_shared/http-guard.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.117.2";
 import {
@@ -300,6 +301,62 @@ async function journeyProgressForDirectory(c: Context, enrollments: any[]) {
 }
 
 /**
+ * Painel da mentora, "RISE 90 parado": participantes ativas sem check-in e sem mudança
+ * em metas ou marcos há 14 dias, ou ainda sem objetivo a partir do mês 4. Falha aqui
+ * nunca derruba o painel: sem os dados, a seção simplesmente não aparece.
+ */
+async function rise90StaleForDirectory(c: Context, enrollments: any[]) {
+  try {
+    const active = enrollments.filter((e: any) => e.status === "ativa" && e.mentee?.id);
+    const ids = active.map((e: any) => e.id);
+    if (!ids.length) return [];
+    const [goals, checkins] = await Promise.all([
+      c.admin
+        .from("rise90_goals")
+        .select(
+          "enrollment_id, created_at, updated_at, milestones:rise90_milestones(created_at, updated_at, deleted_at)",
+        )
+        .in("enrollment_id", ids)
+        .is("deleted_at", null),
+      c.admin
+        .from("rise90_checkins")
+        .select("enrollment_id, created_at")
+        .in("enrollment_id", ids)
+        .order("created_at", { ascending: false })
+        .limit(1000),
+    ]);
+    if (goals.error) return [];
+    const dates = new Map<string, string[]>();
+    const add = (id: string, ...values: Array<string | null | undefined>) => {
+      const list = dates.get(id) ?? [];
+      for (const value of values) if (value) list.push(value);
+      dates.set(id, list);
+    };
+    for (const goal of goals.data ?? []) {
+      add(goal.enrollment_id, goal.created_at, goal.updated_at);
+      for (const milestone of goal.milestones ?? [])
+        if (!milestone.deleted_at)
+          add(goal.enrollment_id, milestone.created_at, milestone.updated_at);
+    }
+    const hasGoal = new Set((goals.data ?? []).map((goal: any) => goal.enrollment_id));
+    // Sem a tabela de check-ins (migração ainda não aplicada), vale só metas e marcos.
+    for (const checkin of checkins.error ? [] : (checkins.data ?? []))
+      add(checkin.enrollment_id, checkin.created_at);
+    return listRise90Stale(
+      active.map((e: any) => ({
+        enrollmentId: e.id,
+        name: e.mentee?.full_name || e.mentee?.display_name || "Participante",
+        month: typeof e.current_month === "number" ? e.current_month : null,
+        hasGoal: hasGoal.has(e.id),
+        activityDates: dates.get(e.id) ?? [],
+      })),
+    );
+  } catch {
+    return [];
+  }
+}
+
+/**
  * LGPD (F6): a própria pessoa consulta e RETIRA a autorização de WhatsApp, sem depender
  * da equipe. Auditoria 3 (F15, decisão da Ana 27/11): ela também pode VOLTAR a receber,
  * aceitando o texto versionado (WHATSAPP_CONSENT_VERSION), só para o número que a equipe
@@ -423,7 +480,10 @@ async function getDirectory(c: Context) {
   if (phases.error) throw new Error(phases.error.message);
   if (specialties.error) throw new Error(specialties.error.message);
   if (enrollments.error) throw new Error(enrollments.error.message);
-  const journeyProgress = await journeyProgressForDirectory(c, enrollments.data ?? []);
+  const [journeyProgress, rise90Stale] = await Promise.all([
+    journeyProgressForDirectory(c, enrollments.data ?? []),
+    rise90StaleForDirectory(c, enrollments.data ?? []),
+  ]);
   if (allowed.error) throw new Error(allowed.error.message);
   if (authUsers.error) throw new Error(authUsers.error.message);
   if (accessTrash.error) throw new Error("Não foi possível conferir os acessos na lixeira.");
@@ -501,6 +561,7 @@ async function getDirectory(c: Context) {
       phone: e.mentee?.phone ?? null,
       contactEmail: e.mentee?.contact_email ?? null,
     })),
+    rise90Stale,
   };
 }
 
@@ -874,6 +935,38 @@ async function linkedJourneyDates(c: Context, keys: string[]) {
   return dates;
 }
 
+/** Previsão da etapa ("14 a 23/12") na versão da jornada que a participante segue. */
+async function nextStepForecast(c: Context, step: any): Promise<string | null> {
+  try {
+    if (!step?.pillarId || !step?.enrollmentId) return null;
+    const [assignment, pillar] = await Promise.all([
+      c.admin
+        .from("enrollment_journey_versions")
+        .select("version_id")
+        .eq("enrollment_id", step.enrollmentId)
+        .eq("pillar_id", step.pillarId)
+        .maybeSingle(),
+      c.admin
+        .from("journey_pillars")
+        .select("current_published_version_id")
+        .eq("id", step.pillarId)
+        .maybeSingle(),
+    ]);
+    const versionId =
+      assignment.data?.version_id ?? pillar.data?.current_published_version_id ?? null;
+    if (!versionId) return null;
+    const { data } = await c.admin
+      .from("journey_steps")
+      .select("forecast_label")
+      .eq("version_id", versionId)
+      .eq("stable_key", step.stepKey)
+      .maybeSingle();
+    return data?.forecast_label ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function journeyAction(c: Context, action: string, d: any) {
   if (action === "updateJourneyPillar") {
     await requireStaff(c);
@@ -910,6 +1003,7 @@ async function journeyAction(c: Context, action: string, d: any) {
         if (!date || Date.parse(date) < Date.now()) date = m.scheduled_at;
       }
       if (date) data.scheduledAt = date;
+      if (!data.scheduledAt) data.forecastLabel = await nextStepForecast(c, data);
     }
     return data;
   }
@@ -1079,6 +1173,7 @@ async function journeyAction(c: Context, action: string, d: any) {
       resource_id: cleanNullableText(s?.resource_id),
       resource_url: cleanNullableText(s?.resource_url),
       scheduled_at: s?.scheduled_at ?? null,
+      forecast_label: cleanNullableText(s?.forecast_label),
       release_at: s?.release_at ?? null,
       completion_rule: s?.completion_rule ?? null,
       required: s?.required ?? true,
@@ -1183,6 +1278,7 @@ async function journeyAction(c: Context, action: string, d: any) {
     resourceUrl: s.resource_url,
     scheduledAt: s.scheduled_at,
     calendarScheduledAt: calendarDates.get(s.stable_key) ?? null,
+    forecastLabel: s.forecast_label ?? null,
     releaseAt: s.release_at,
     completionRule: s.completion_rule,
     required: s.required,
@@ -1333,7 +1429,7 @@ async function loadLibrary(
   const { data: steps, error: se } = await admin
     .from("journey_steps")
     .select(
-      "version_id, stable_key, title, format, description, summary, responsible_name, duration_minutes, month_number, position, cover_path, cover_path_light, cover_path_dark, media_path, resource_type, resource_url, scheduled_at, release_at, topics, materials, access_scope, cohort_id, mentee_id",
+      "version_id, stable_key, title, format, description, summary, responsible_name, duration_minutes, month_number, position, cover_path, cover_path_light, cover_path_dark, media_path, resource_type, resource_url, scheduled_at, forecast_label, release_at, topics, materials, access_scope, cohort_id, mentee_id",
     )
     .in("version_id", [...versions.keys()])
     .is("archived_at", null)
@@ -1631,6 +1727,7 @@ async function loadLibrary(
             ? visibleStageQuestionnaires(locked, stageRows)
             : undefined,
         scheduledAt: dates.get(s.stable_key) ?? s.scheduled_at,
+        forecastLabel: s.forecast_label ?? null,
         releaseAt: s.release_at,
         topics:
           Array.isArray(stageVideo?.topics) && stageVideo.topics.length
@@ -2038,7 +2135,7 @@ async function contentAction(c: Context, action: string, d: any) {
       ? await c.admin
           .from("journey_steps")
           .select(
-            "stable_key,version_id,title,format,month_number,scheduled_at,release_at,position",
+            "stable_key,version_id,title,format,month_number,scheduled_at,forecast_label,release_at,position",
           )
           .in("version_id", ids)
           .is("archived_at", null)
@@ -2063,6 +2160,7 @@ async function contentAction(c: Context, action: string, d: any) {
             format: s.format,
             monthNumber: s.month_number,
             scheduledAt: calendarDates.get(s.stable_key) ?? s.scheduled_at,
+            forecastLabel: s.forecast_label ?? null,
             releaseAt: s.release_at,
             position: s.position,
             items: (rows ?? [])

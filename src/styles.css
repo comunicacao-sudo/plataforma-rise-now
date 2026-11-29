@@ -15089,3 +15089,259 @@ html[data-theme="light"] .loading-screen {
 html[data-theme="light"] .login-panel {
   background: rgba(251, 248, 241, 0.7) !important;
 }
+
+/* 29/11 (Ana) · Previsão da etapa no editor da Jornada: campo em linha inteira. */
+.journey-editor-form label.journey-forecast-field {
+  grid-column: 1 / -1;
+}
+
+/* 29/11 (Ana) · Tela Hoje: quadro "Seu RISE 90". */
+.today-summary__rise90 {
+  cursor: pointer;
+  min-width: 0;
+}
+.today-summary__rise90 b {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 500;
+  line-height: 1.25;
+}
+.today-summary__rise90-title {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.today-summary__rise90-stats {
+  color: var(--platform-muted, #b9c6bb);
+  font-size: 0.875rem;
+}
+.today-summary__rise90-stats strong {
+  color: var(--platform-text, #f1e9dd);
+  font-weight: 700;
+}
+.today-summary__rise90-bar {
+  display: block;
+  height: 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--platform-line, #2b5a52) 70%, transparent);
+  overflow: hidden;
+}
+.today-summary__rise90-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #1f4a43, #d7b07a);
+  transition: width 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.today-summary__rise90-due {
+  align-self: flex-start;
+  padding: 3px 10px;
+  border-radius: 999px;
+  color: #d7b07a;
+  background: rgba(215, 176, 122, 0.16);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+.today-summary__rise90.is-due {
+  border-color: var(--platform-accent, #d7b07a);
+}
+.platform-shell[data-theme="light"] .today-summary__rise90-due {
+  color: #9a6b25;
+  background: rgba(184, 134, 47, 0.14);
+}
+.platform-shell[data-theme="light"] .today-summary__rise90.is-due {
+  border-color: #b8862f;
+}
+.platform-shell[data-theme="light"] .today-summary__rise90-bar i {
+  background: linear-gradient(90deg, #1f4a43, #b8862f);
+}
+
+/* 29/11 (Ana) · RISE 90: check-in semanal de 1 minuto. */
+.rise90-checkin {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 1.5rem;
+  padding: 1.4rem;
+  border: 1px solid var(--platform-accent, #d7b07a);
+  border-radius: 1rem;
+  color: var(--platform-text, #f1e9dd);
+  background: var(--platform-surface, #123630);
+}
+.platform-shell[data-theme="light"] .rise90-checkin {
+  border-color: #b8862f;
+  background: #ffffff;
+}
+.rise90-checkin h2 {
+  margin: 0;
+  color: var(--platform-title, #f1e9dd);
+  font-family: var(--font-display);
+  font-size: clamp(1.5rem, 2.4vw, 1.9rem);
+  font-weight: 500;
+}
+.rise90-checkin__group {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.rise90-checkin__group legend,
+.rise90-checkin__next > span {
+  margin-bottom: 4px;
+  padding: 0;
+  color: var(--platform-text, #f1e9dd);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.rise90-checkin__next small {
+  color: var(--platform-muted, #b9c6bb);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+.rise90-checkin__moods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rise90-checkin__moods button {
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid var(--platform-line, #2b5a52);
+  border-radius: 999px;
+  color: var(--platform-text, #f1e9dd);
+  background: transparent;
+  font: 600 0.875rem/1.2 var(--font-sans, "Montserrat", sans-serif);
+  cursor: pointer;
+}
+.rise90-checkin__moods button:hover {
+  border-color: var(--platform-accent, #d7b07a);
+}
+.rise90-checkin__moods button.is-active {
+  border-color: #d7b07a;
+  color: #0b2420;
+  background: #d7b07a;
+}
+.platform-shell[data-theme="light"] .rise90-checkin__moods button.is-active {
+  border-color: #1f4a43;
+  color: #ffffff;
+  background: #1f4a43;
+}
+.rise90-checkin__range {
+  display: grid;
+  gap: 4px;
+}
+.rise90-checkin__range > span {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.875rem;
+}
+.rise90-checkin__range em {
+  overflow: hidden;
+  color: var(--platform-muted, #b9c6bb);
+  font-style: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rise90-checkin__range strong {
+  margin-left: auto;
+  color: var(--platform-title, #f1e9dd);
+  font-size: 1.125rem;
+}
+.rise90-checkin textarea {
+  width: 100%;
+  padding: 0.7rem;
+  border: 1px solid var(--platform-line, #2b5a52);
+  border-radius: 0.6rem;
+  color: var(--platform-text, #f1e9dd);
+  background: transparent;
+  font: inherit;
+  font-size: 0.9375rem;
+  resize: vertical;
+}
+.rise90-checkin__count {
+  justify-self: end;
+  color: var(--platform-muted, #b9c6bb);
+  font-size: 0.8125rem;
+}
+.rise90-checkin > .button {
+  justify-self: start;
+}
+.rise90-last-checkin {
+  margin: 0 auto 1rem;
+  color: var(--platform-muted, #b9c6bb);
+  font-size: 0.875rem;
+}
+.rise90-staff-checkins {
+  display: grid;
+  gap: 0.6rem;
+  margin: 1rem 0 1.5rem;
+}
+.rise90-staff-checkins h3 {
+  margin: 0;
+  color: var(--platform-title, #f1e9dd);
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 500;
+}
+
+/* 29/11 (Ana) · Painel da mentora: "RISE 90 parado". */
+.rise90-stale .section-heading p {
+  margin: 4px 0 0;
+  color: var(--platform-muted, #b9c6bb);
+  font-size: 0.875rem;
+}
+.rise90-stale__list {
+  display: grid;
+  gap: 8px;
+}
+.rise90-stale__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 18px;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 10px 16px;
+  border: 1px solid var(--platform-line, #2b5a52);
+  border-radius: 14px;
+  color: var(--platform-text, #f1e9dd);
+  background: var(--platform-surface, #123630);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.rise90-stale__row:hover,
+.rise90-stale__row:focus-visible {
+  border-color: var(--platform-accent, #d7b07a);
+}
+.rise90-stale__row strong {
+  overflow: hidden;
+  font-size: 0.9375rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rise90-stale__row span {
+  color: #d7b07a;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.platform-shell[data-theme="light"] .rise90-stale__row span {
+  color: #9a6b25;
+}
+@media (max-width: 560px) {
+  .rise90-stale__row {
+    grid-template-columns: minmax(0, 1fr) 18px;
+  }
+  .rise90-stale__row span {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .rise90-stale__row svg {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}

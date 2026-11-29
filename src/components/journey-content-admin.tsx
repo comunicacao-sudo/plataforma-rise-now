@@ -36,6 +36,7 @@ import {
   videoDurationLabel,
 } from "@/lib/video-duration";
 import { driveFileId } from "../../supabase/functions/_shared/video-media";
+import { stepDateLabel } from "@/lib/journey-forecast";
 
 import { supabase } from "@/integrations/supabase/client";
 import { getDirectory } from "@/lib/admin.functions";
@@ -2226,8 +2227,11 @@ export function JourneyContentAdmin() {
                       <div className="content-admin-stage-row__copy">
                         <strong>{s.title || "Etapa sem título"}</strong>
                         <p>
-                          {when ? new Date(when).toLocaleDateString("pt-BR") : "Data a definir"} ·{" "}
-                          {formatNames[s.format] ?? "Etapa"} ·{" "}
+                          {stepDateLabel(
+                            when ? new Date(when).toLocaleDateString("pt-BR") : null,
+                            s.forecastLabel,
+                          )}{" "}
+                          · {formatNames[s.format] ?? "Etapa"} ·{" "}
                           {counts.video === 1 ? "1 aula" : `${counts.video} aulas`} ·{" "}
                           {counts.material === 1 ? "1 material" : `${counts.material} materiais`}
                           {counts.questionnaire ? " · questionário" : ""}

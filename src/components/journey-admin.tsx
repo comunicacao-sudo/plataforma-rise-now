@@ -38,6 +38,11 @@ import {
   journeyStepSignature,
   liveJourneyQueryOptions,
 } from "@/lib/journey-sync";
+import {
+  FORECAST_LABEL_MAX_LENGTH,
+  cleanForecastLabel,
+  stepDateLabel,
+} from "@/lib/journey-forecast";
 import { userErrorMessage } from "@/lib/user-error";
 
 const formatLabels: Record<JourneyDraftStep["format"], string> = {
@@ -72,6 +77,7 @@ function emptyStep(): JourneyDraftStep {
     resourceId: null,
     resourceUrl: null,
     scheduledAt: null,
+    forecastLabel: null,
     releaseAt: null,
     completionRule: "final_submission",
     required: true,
@@ -295,6 +301,19 @@ function StepForm({
               }
               placeholder="Ex.: 90"
             />
+          </label>
+          <label className="journey-forecast-field">
+            <span>Previsão (aparece para a mentorada)</span>
+            <input
+              value={step.forecastLabel ?? ""}
+              onChange={(e) => update("forecastLabel", e.target.value)}
+              onBlur={(e) => update("forecastLabel", cleanForecastLabel(e.target.value))}
+              maxLength={FORECAST_LABEL_MAX_LENGTH}
+              placeholder="Ex.: 14 a 23/12"
+            />
+            <small className="journey-field-help">
+              Sem encontro marcado, a mentorada vê “Previsto: …”. A data da Agenda sempre vence.
+            </small>
           </label>
         </fieldset>
 
@@ -826,9 +845,12 @@ function JourneyPillarPanel({
                 <span>
                   {step.calendarScheduledAt
                     ? "Agenda: " + new Date(step.calendarScheduledAt).toLocaleDateString("pt-BR")
-                    : step.scheduledAt
-                      ? new Date(step.scheduledAt).toLocaleDateString("pt-BR")
-                      : "Data a definir"}{" "}
+                    : stepDateLabel(
+                        step.scheduledAt
+                          ? new Date(step.scheduledAt).toLocaleDateString("pt-BR")
+                          : null,
+                        step.forecastLabel,
+                      )}{" "}
                   · {formatLabels[step.format]} · Mês {step.monthNumber}
                 </span>
               </div>

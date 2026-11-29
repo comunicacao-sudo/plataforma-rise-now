@@ -14,6 +14,7 @@ import {
   CalendarDays,
   CalendarPlus,
   Check,
+  ChevronRight,
   ExternalLink,
   FileCheck2,
   LockKeyhole,
@@ -2608,11 +2609,11 @@ function StaffOverview({ onView }: { onView: (v: StaffView) => void }) {
   const dir = directoryQuery.data;
   const meetings = meetingsQuery.data ?? [];
   const loadFailure = directoryQuery.error ?? meetingsQuery.error;
-  function openMentee(id: string) {
+  function openMentee(id: string, tab: MenteeProfileTab = "visao-geral") {
     const url = new URL(window.location.href);
     url.searchParams.set("view", "alunas");
     url.searchParams.set("mentee", id);
-    url.searchParams.set("tab", "visao-geral");
+    url.searchParams.set("tab", tab);
     window.history.pushState({}, "", url);
     onView("alunas");
   }
@@ -2692,6 +2693,38 @@ function StaffOverview({ onView }: { onView: (v: StaffView) => void }) {
             </div>
           </div>
           <MeetingCard m={upcoming[0]} />
+        </section>
+      ) : null}
+      {dir?.rise90Stale?.length ? (
+        <section
+          className="page-width ops-section rise90-stale"
+          aria-labelledby="rise90-stale-title"
+        >
+          <div className="section-heading">
+            <div>
+              <h2 id="rise90-stale-title">RISE 90 parado</h2>
+              <p>Sem check-in nem mudança nas metas há 14 dias ou mais.</p>
+            </div>
+          </div>
+          <div className="rise90-stale__list">
+            {dir.rise90Stale.map((item) => (
+              <button
+                key={item.enrollmentId}
+                type="button"
+                className="rise90-stale__row"
+                onClick={() => openMentee(item.enrollmentId, "rise90")}
+                aria-label={`Abrir o RISE 90 de ${item.name}`}
+              >
+                <strong>{item.name}</strong>
+                <span>
+                  {item.reason === "no_goal"
+                    ? "ainda sem objetivo"
+                    : `sem atualização há ${item.days} dias`}
+                </span>
+                <ChevronRight size={16} aria-hidden="true" />
+              </button>
+            ))}
+          </div>
         </section>
       ) : null}
       <section className="page-width ops-section">

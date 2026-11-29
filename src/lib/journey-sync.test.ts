@@ -50,6 +50,7 @@ test("publication signature detects every persisted functional field", () => {
     { resourceId: "lesson-2" },
     { resourceUrl: "https://example.com/aula" },
     { scheduledAt: "2026-11-01T12:00:00Z" },
+    { forecastLabel: "14 a 23/12" },
     { releaseAt: "2026-11-01T10:00:00Z" },
     { completionRule: "mentor_confirmation" },
     { required: false },
@@ -71,6 +72,10 @@ test("publication signature ignores harmless surrounding whitespace", () => {
     journeyStepSignature(step()),
     journeyStepSignature(step({ title: "  Mapa de Esclarecimento  ", summary: " Resumo " })),
   );
+});
+
+test("publication signature treats an empty forecast as no forecast", () => {
+  assert.equal(journeyStepSignature(step()), journeyStepSignature(step({ forecastLabel: "  " })));
 });
 
 test("theme covers remain independent and keep the legacy fallback", () => {

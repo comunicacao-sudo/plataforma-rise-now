@@ -971,6 +971,8 @@ function HomeView({
         deliverable={
           trail.phases.find((phase) => phase.month === trail.currentMonth)?.deliverable ?? null
         }
+        enrollmentId={trail.enrollmentId}
+        onRise90={() => onView("rise90")}
       />
       <div className="dashboard-body">
         <ContinueJourneySection
@@ -1064,7 +1066,15 @@ function JourneyView({
   );
 }
 
-function AgendaView({ trail, onOpen }: { trail: Trail; onOpen: (l: TrailLesson) => void }) {
+function AgendaView({
+  trail,
+  onOpen,
+  journeyItems,
+}: {
+  trail: Trail;
+  onOpen: (l: TrailLesson) => void;
+  journeyItems: JourneyContentItem[];
+}) {
   const { data: meetings = [] } = useMeetings();
   const doneTitles = meetings
     .filter((m) => new Date(m.scheduled_at).getTime() < Date.now())
@@ -1084,7 +1094,12 @@ function AgendaView({ trail, onOpen }: { trail: Trail; onOpen: (l: TrailLesson) 
           <h2>Sessões previstas na trilha</h2>
         </div>
       </div>
-      <TrailAgenda trail={trail} onOpen={onOpen} doneTitles={doneTitles} />
+      <TrailAgenda
+        trail={trail}
+        onOpen={onOpen}
+        doneTitles={doneTitles}
+        journeyItems={journeyItems}
+      />
     </main>
   );
 }
@@ -1233,7 +1248,11 @@ function MenteeArea({
           library={journeyLibrary.data}
         />
       ) : view === "agenda" ? (
-        <AgendaView trail={trail} onOpen={openTrailLesson} />
+        <AgendaView
+          trail={trail}
+          onOpen={openTrailLesson}
+          journeyItems={journeyLibrary.data?.items ?? []}
+        />
       ) : view === "entregas" ? (
         <DeliverablesView trail={trail} />
       ) : trail.enrollmentId ? (
@@ -1248,7 +1267,15 @@ function MenteeArea({
         </main>
       )}
       {lesson?.kind === "encontro" ? (
-        <LessonScreen lesson={lesson} trail={trail} onClose={() => setLesson(null)} />
+        <LessonScreen
+          lesson={lesson}
+          trail={trail}
+          onClose={() => setLesson(null)}
+          forecastLabel={
+            findJourneyContentForLesson(lesson, journeyLibrary.data?.items ?? [])?.forecastLabel ??
+            null
+          }
+        />
       ) : null}
     </>
   );
