@@ -88,6 +88,8 @@ function typeLabel(item: JourneyContentItem) {
   if (item.format === "cohort_onboarding") return "Onboarding da turma";
   if (item.format === "collective_recording") return "Encontro coletivo";
   if (item.format === "individual_1_1") return "Encontro individual 1:1";
+  // 29/11: encontros e aulas ao vivo apareciam como "Aula gravada".
+  if (item.format === "live_group") return "Ao vivo, em grupo";
   if (item.format === "questionnaire" || item.format === "form") return "Questionário";
   return "Aula gravada";
 }

@@ -163,21 +163,30 @@ const officialMentorDirectory = [
     email: "camilaum@pamarisdigital.com",
     pillar: "Reflexão",
     summary: "Escuta ativa para transformar dilemas em escolhas mais claras.",
+    instagram: "https://www.instagram.com/camila.k.um/",
+    linkedin: "https://www.linkedin.com/in/camilaum/",
   },
   {
     email: "comunicacao@pamarisdigital.com",
     pillar: "Identidade",
     summary: "Posicionamento e marca pessoal para tornar valor visível.",
+    // Ana (29/11): redes da Gabriela entram depois de ela confirmar.
+    instagram: null,
+    linkedin: null,
   },
   {
     email: "ana@pamarisdigital.com",
     pillar: "Segurança",
     summary: "IA e produtividade traduzidas em ferramentas possíveis.",
+    instagram: "https://www.instagram.com/luizamendesemkt/",
+    linkedin: "https://www.linkedin.com/in/luiza-mendes-274100431/",
   },
   {
     email: "camila@pamarisdigital.com",
     pillar: "Evolução",
     summary: "Direção, liderança e execução para o próximo nível.",
+    instagram: "https://www.instagram.com/camilalrmariano/",
+    linkedin: "https://www.linkedin.com/in/camila-lopes-ruiz-mariano-4748598/",
   },
 ] as const;
 
@@ -205,6 +214,8 @@ async function getMentorDirectory(c: Context) {
           avatarUrl: profile.avatar_url ?? null,
           pillar: mentor.pillar,
           summary: String(profile.mentor_summary ?? "").trim() || mentor.summary,
+          instagram: mentor.instagram,
+          linkedin: mentor.linkedin,
         },
       ];
     }),

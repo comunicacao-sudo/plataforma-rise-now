@@ -14958,3 +14958,130 @@ button.today-summary__card {
   border-color: var(--platform-accent, #d7b07a);
   color: var(--platform-accent, #d7b07a);
 }
+
+/* 2026-11-29 — feedback da Ana: fundo único e contínuo, igual para mentora e mentorada
+   (e na entrada). Vetor (nítido em 4K, ~14 KB) fixo atrás do conteúdo: não termina no
+   meio da página, não tem faixa verde nem emenda entre a arte do topo e a do rodapé. */
+.platform-shell,
+.platform-shell[data-theme="dark"],
+html .login-shell,
+html .loading-screen {
+  background: #082a24 url("/brand/rise-fundo-continuo-dark.svg") center / cover fixed no-repeat !important;
+}
+.platform-shell[data-theme="light"],
+html[data-theme="light"] .login-shell,
+html[data-theme="light"] .loading-screen {
+  background: #f6efe2 url("/brand/rise-fundo-continuo-light.svg") center / cover fixed no-repeat !important;
+}
+.platform-shell .mentee-home-view,
+.platform-shell[data-theme="light"] .mentee-home-view,
+.platform-shell .app-footer,
+.platform-shell[data-theme="light"] .app-footer {
+  background: transparent !important;
+  background-image: none !important;
+}
+/* iOS ignora background-attachment: fixed — usa uma camada fixa no lugar. */
+@supports (-webkit-touch-callout: none) {
+  .platform-shell,
+  .platform-shell[data-theme="dark"],
+  .platform-shell[data-theme="light"] {
+    background: transparent !important;
+  }
+  .platform-shell::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: #082a24 url("/brand/rise-fundo-continuo-dark.svg") center / cover no-repeat;
+  }
+  .platform-shell[data-theme="light"]::before {
+    background: #f6efe2 url("/brand/rise-fundo-continuo-light.svg") center / cover no-repeat;
+  }
+}
+
+/* Saudação e data são a primeira coisa da tela Hoje (feedback da Ana, 29/11). */
+.today-greeting {
+  position: relative;
+  z-index: 2;
+  padding-top: 104px;
+}
+.platform-shell--mentee .mentee-home-view .next-step-hero {
+  min-height: 0 !important;
+}
+.platform-shell--mentee .mentee-home-view .next-step-hero__content {
+  min-height: 0 !important;
+  padding-top: clamp(20px, 2.4vw, 36px) !important;
+  padding-bottom: clamp(48px, 5vw, 72px) !important;
+}
+.platform-shell--mentee .app-header {
+  background: linear-gradient(
+    to bottom,
+    rgba(5, 26, 22, 0.92),
+    rgba(5, 26, 22, 0.5),
+    transparent
+  ) !important;
+}
+.platform-shell[data-theme="light"] .app-header {
+  background: linear-gradient(
+    to bottom,
+    rgba(251, 248, 241, 0.96),
+    rgba(251, 248, 241, 0.7),
+    transparent
+  ) !important;
+}
+.today-greeting .today-summary__hello {
+  margin: 0;
+}
+.platform-shell--mentee .mentee-home-view .today-summary {
+  margin-top: 0;
+}
+
+.x-contact--social {
+  margin-top: 0.4rem;
+}
+
+/* 29/11 — mentora e mentorada com o mesmo design: título das páginas da mentora na mesma
+   tipografia de destaque (Cormorant) usada nas páginas da mentorada. */
+.platform-shell .page-intro h1 {
+  font-family: var(--font-display);
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1.05;
+}
+.platform-shell[data-theme="dark"] .page-intro h1,
+.platform-shell:not([data-theme="light"]) .page-intro h1 {
+  color: #f1cf8f;
+}
+
+/* 29/11 — entrada no mesmo design da plataforma: fundo contínuo, semente dourada como
+   assinatura (a mesma da tela Hoje) e a frase dos pilares legível (antes 8,8 px). */
+.login-shell,
+.login-shell__art,
+.login-panel {
+  background: transparent !important;
+}
+.login-shell__art::before,
+.login-shell__art::after {
+  content: none !important;
+}
+.login-shell__art {
+  display: grid;
+  place-items: center;
+}
+.login-shell__art .journey-sprout {
+  width: min(360px, 60%);
+  height: auto;
+  filter: drop-shadow(0 0 40px rgba(215, 176, 122, 0.18));
+}
+.login-shell__mantra {
+  font-size: 0.8125rem !important;
+  letter-spacing: 0.32em;
+}
+.login-panel {
+  background: rgba(5, 26, 22, 0.55) !important;
+  backdrop-filter: blur(10px);
+}
+html[data-theme="light"] .login-panel {
+  background: rgba(251, 248, 241, 0.7) !important;
+}

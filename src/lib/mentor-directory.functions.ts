@@ -8,6 +8,8 @@ export type MentorDirectoryEntry = {
   avatarUrl: string | null;
   pillar: "Reflexão" | "Identidade" | "Segurança" | "Evolução";
   summary: string;
+  instagram: string | null;
+  linkedin: string | null;
 };
 
 export type MentorDirectory = {

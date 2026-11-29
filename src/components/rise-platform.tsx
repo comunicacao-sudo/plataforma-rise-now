@@ -1,4 +1,5 @@
-import { TodaySummary } from "@/components/today-summary";
+import { TodayGreeting, TodaySummary } from "@/components/today-summary";
+import { JourneySprout } from "@/components/journey-sprout";
 import { LoadingSkeleton } from "@/components/loading-skeleton";
 import { PwaInstallButton } from "@/components/pwa-install-button";
 import { ProtectedOperationHost } from "@/components/protected-operation";
@@ -296,11 +297,7 @@ function LoginScreen() {
   return (
     <main className="login-shell">
       <div className="login-shell__art" aria-hidden="true">
-        <div className="orb orb--one" />
-        <div className="orb orb--two" />
-        <div className="orb orb--three" />
-        <span className="login-shell__spark">✦</span>
-        <div className="login-shell__line" />
+        <JourneySprout stage={4} size={360} />
         <p className="login-shell__mantra">REFLEXÃO · IDENTIDADE · SEGURANÇA · EVOLUÇÃO</p>
       </div>
 
@@ -435,9 +432,7 @@ export function NewPasswordScreen({
   return (
     <main className="login-shell">
       <div className="login-shell__art" aria-hidden="true">
-        <div className="orb orb--one" />
-        <div className="orb orb--two" />
-        <span className="login-shell__spark">✦</span>
+        <JourneySprout stage={4} size={360} />
       </div>
       <section className="login-panel">
         <div className="login-panel__content">
@@ -924,6 +919,7 @@ function HomeView({
   }
   return (
     <div className="mentee-home-view">
+      <TodayGreeting />
       {nextStepQuery.isPending ? (
         <section className="next-step-hero next-step-hero--message" role="status">
           <div className="next-step-hero__content page-width">

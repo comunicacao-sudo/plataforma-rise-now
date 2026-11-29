@@ -1999,6 +1999,20 @@ export function MentorsView() {
                     <strong>{mentor.name}</strong>
                     <small>Mentora de {mentor.pillar}</small>
                     <ContactButtons phone={mentor.phone} email={mentor.email} />
+                    {mentor.instagram || mentor.linkedin ? (
+                      <div className="x-contact x-contact--social">
+                        {mentor.instagram ? (
+                          <a href={mentor.instagram} target="_blank" rel="noreferrer">
+                            Instagram
+                          </a>
+                        ) : null}
+                        {mentor.linkedin ? (
+                          <a href={mentor.linkedin} target="_blank" rel="noreferrer">
+                            LinkedIn
+                          </a>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
                 </div>
                 <div className="x-mentor__summary">

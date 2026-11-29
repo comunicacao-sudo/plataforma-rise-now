@@ -1,4 +1,5 @@
 import { ArrowRight, Check, Mail } from "lucide-react";
+import { JourneySprout } from "@/components/journey-sprout";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
 
@@ -105,11 +106,7 @@ function ResetPassword() {
   return (
     <main className="login-shell">
       <div className="login-shell__art" aria-hidden="true">
-        <div className="orb orb--one" />
-        <div className="orb orb--two" />
-        <div className="orb orb--three" />
-        <span className="login-shell__spark">✦</span>
-        <div className="login-shell__line" />
+        <JourneySprout stage={4} size={360} />
       </div>
 
       <section className="login-panel">

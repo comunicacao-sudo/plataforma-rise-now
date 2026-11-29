@@ -1,4 +1,5 @@
 import { ArrowRight, Check, Eye, EyeOff, LockKeyhole, Mail } from "lucide-react";
+import { JourneySprout } from "@/components/journey-sprout";
 import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { syncSessionCache } from "@/lib/session-cache";
@@ -79,11 +80,7 @@ function PublicLoginScreen({ onSignedIn }: { onSignedIn: () => void }) {
   return (
     <main className="login-shell">
       <div className="login-shell__art" aria-hidden="true">
-        <div className="orb orb--one" />
-        <div className="orb orb--two" />
-        <div className="orb orb--three" />
-        <span className="login-shell__spark">✦</span>
-        <div className="login-shell__line" />
+        <JourneySprout stage={4} size={360} />
         <p className="login-shell__mantra">REFLEXÃO · IDENTIDADE · SEGURANÇA · EVOLUÇÃO</p>
       </div>
 

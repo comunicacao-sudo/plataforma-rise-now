@@ -37,6 +37,36 @@ function useCountUp(target: number, ms = 1100) {
 }
 
 /**
+ * Feedback da Ana (29/11): a saudação e a data são a primeira coisa da tela Hoje,
+ * acima da pendência do mês.
+ */
+export function TodayGreeting() {
+  const { data: profile } = useMyProfile();
+  const firstName = (profile?.display_name || profile?.full_name || "").trim().split(/s+/)[0] ?? "";
+  const library = useJourneyContentLibrary(true);
+  const month = library.data?.currentMonth ?? 1;
+  const today = new Date();
+  const dateLabel = today.toLocaleDateString("pt-BR", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
+  return (
+    <header className="today-greeting page-width">
+      <p className="today-summary__hello">
+        <span className="eyebrow eyebrow--gold">
+          {dateLabel.charAt(0).toLocaleUpperCase("pt-BR") + dateLabel.slice(1)} · Mês {month} de 6
+        </span>
+        <strong>
+          {greetingFor(today)}
+          {firstName ? `, ${firstName}` : ""}.
+        </strong>
+      </p>
+    </header>
+  );
+}
+
+/**
  * Onda 4 · tela "Hoje": saudação, próximo encontro, progresso com a semente e a
  * pergunta da semana do caderno. Fica logo abaixo do destaque do próximo passo.
  */
@@ -53,9 +83,6 @@ export function TodaySummary({
   onOpenLesson: (stepKey: string, contentId?: string | null) => void;
   deliverable: TrailDeliverable | null;
 }) {
-  const { data: profile } = useMyProfile();
-  const firstName =
-    (profile?.display_name || profile?.full_name || "").trim().split(/\s+/)[0] ?? "";
   const library = useJourneyContentLibrary(true);
   const resume = library.data?.resume ?? null;
   // Teste de uso (28/11): entregas ficavam 4 telas abaixo na Jornada.
@@ -91,24 +118,8 @@ export function TodaySummary({
     return () => cancelAnimationFrame(id);
   }, [pct, circumference]);
 
-  const today = new Date();
-  const dateLabel = today.toLocaleDateString("pt-BR", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  });
-
   return (
     <section className="today-summary page-width" aria-label="Seu dia na RISE">
-      <p className="today-summary__hello">
-        <span className="eyebrow eyebrow--gold">
-          {dateLabel.charAt(0).toLocaleUpperCase("pt-BR") + dateLabel.slice(1)} · Mês {month} de 6
-        </span>
-        <strong>
-          {greetingFor(today)}
-          {firstName ? `, ${firstName}` : ""}.
-        </strong>
-      </p>
       <div className="today-summary__grid">
         {resume ? (
           <button
