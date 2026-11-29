@@ -9,7 +9,7 @@ Use o link abaixo para criar uma nova senha de acesso à RISE NOW.
 Copie e cole este endereço no navegador:
 {{ .ConfirmationURL }}
 
-Este link é individual e vale por 1 hora. Se expirar, peça um novo na tela de entrada da plataforma ("Esqueci minha senha") ou à equipe RISE.
+Este link é individual e vale por 24 horas. Se expirar, peça um novo na tela de entrada da plataforma ("Esqueci minha senha") ou à equipe RISE.
 
 Se você não esperava este e-mail, pode ignorá-lo com segurança. Sua senha atual não muda até você criar uma nova.
 
