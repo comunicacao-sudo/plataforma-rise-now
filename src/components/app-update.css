@@ -79,16 +79,16 @@
 html[data-theme="light"] .rise-app-update {
   color: #26312f;
   background: #fffdf9;
-  border-color: #b8755d;
+  border-color: #9a6b25;
   box-shadow: 0 12px 40px #26312f26;
 }
 html[data-theme="light"] .rise-app-update p {
   color: #48564f;
 }
 html[data-theme="light"] .rise-app-update__brand {
-  color: #754534;
+  color: #244a45;
 }
 html[data-theme="light"] .rise-app-update__primary {
   color: #fff;
-  background: #754534;
+  background: #244a45;
 }

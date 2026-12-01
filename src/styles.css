@@ -2012,7 +2012,7 @@ html[data-theme="light"] .login-panel .form-error {
 }
 .delivery-status--current {
   background: rgba(31, 74, 67, 0.2);
-  color: #d8aab0;
+  color: var(--gold);
 }
 .deliverable-card > button {
   position: absolute;
@@ -15343,5 +15343,200 @@ html[data-theme="light"] .login-panel {
   .rise90-stale__row svg {
     grid-column: 2;
     grid-row: 1 / span 2;
+  }
+}
+
+/* ======================================================================
+   Revisão visual 30/11 (mentora = mentorada, escuro e claro).
+   ====================================================================== */
+
+/* 1. Card de entregas cresce com o conteúdo. Antes o selo e o botão eram absolute
+   num card de min-height 270 px: no Mês 2 o título longo empurrava a pergunta
+   para baixo do selo "Não iniciada" e do botão "Abrir entrega". */
+.platform-shell .deliverable-card,
+.deliverable-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.deliverable-card h2 {
+  line-height: 1.35;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+}
+.deliverable-card .deliverable-card__feedback {
+  margin-top: 0.9rem;
+}
+.deliverable-card__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: auto;
+  padding-top: 1.25rem;
+}
+.deliverable-card__footer .deliverable-card__open {
+  margin-left: auto;
+}
+
+/* 2. Selo de status sempre em fluxo normal (no editor ele fugia para o rodapé do
+   modal e ficava por cima do formulário) e legível: "Não iniciada" tinha
+   opacidade 0,6 e parecia botão desabilitado. */
+.delivery-status {
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  border: 1px solid var(--platform-line, rgba(215, 176, 122, 0.3));
+  opacity: 1;
+}
+.delivery-status--nao_iniciada {
+  opacity: 1;
+  background: rgba(232, 222, 208, 0.08);
+  color: var(--platform-text, #e8ded0);
+}
+.delivery-status--em_andamento,
+.delivery-status--enviada,
+.delivery-status--em_revisao,
+.delivery-status--concluida,
+.delivery-status--current {
+  border-color: rgba(215, 176, 122, 0.45);
+  background: rgba(215, 176, 122, 0.12);
+  color: var(--rise-sand, #d7b07a);
+}
+.platform-shell[data-theme="light"] .delivery-status {
+  border-color: #d7c7ad;
+  background: rgba(36, 74, 69, 0.07);
+  color: #244a45;
+}
+.platform-shell[data-theme="light"] .delivery-status--em_andamento,
+.platform-shell[data-theme="light"] .delivery-status--enviada,
+.platform-shell[data-theme="light"] .delivery-status--em_revisao,
+.platform-shell[data-theme="light"] .delivery-status--concluida,
+.platform-shell[data-theme="light"] .delivery-status--current {
+  border-color: rgba(154, 107, 37, 0.45);
+  background: rgba(154, 107, 37, 0.1);
+  color: #7a5219;
+}
+.deliverable-editor .delivery-status {
+  margin-top: 0.9rem;
+}
+
+/* 3. Editor de entrega: título longo não ocupa meia tela; botão de arquivo na identidade. */
+.deliverable-editor .content-modal__body h2 {
+  padding-right: 2.5rem;
+  font-size: clamp(1.5rem, 1.1rem + 1.4vw, 2rem);
+  line-height: 1.2;
+  text-wrap: balance;
+}
+.deliverable-editor .content-modal__body h2 + p {
+  margin-top: 0.6rem;
+}
+.deliverable-editor input[type="file"]::file-selector-button {
+  margin-right: 0.75rem;
+  border: 1px solid rgba(215, 176, 122, 0.45);
+  border-radius: 0.5rem;
+  padding: 0.45rem 0.8rem;
+  background: rgba(215, 176, 122, 0.12);
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.platform-shell[data-theme="light"] .deliverable-editor input[type="file"]::file-selector-button {
+  border-color: #244a45;
+  background: #244a45;
+  color: #ffffff;
+}
+
+/* 4. Hoje: a meta do RISE 90 mostra até 2 linhas antes das reticências
+   (antes: "Conduzir as reuniões semanais do ti…" numa linha só). */
+.today-summary__rise90-title {
+  display: -webkit-box;
+  overflow: hidden;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+/* 5. Menu da mentora no computador: "Turmas e acessos" e o cargo no perfil
+   não quebram em duas linhas em telas de 1280–1440 px. */
+@media (min-width: 821px) {
+  .main-nav button {
+    white-space: nowrap;
+  }
+  .profile-trigger__copy small {
+    white-space: nowrap;
+  }
+}
+@media (min-width: 821px) and (max-width: 1440px) {
+  .platform-shell .main-nav {
+    gap: 1.15rem;
+  }
+}
+
+/* 6. (aviso de atualização no tema claro sem marsala: corrigido em app-update.css) */
+
+/* 7. Movimento sutil e único: cartões entram subindo 8 px, modais aparecem com leve
+   escala, a seta do botão anda 2 px no hover. Fill "backwards" para não prender
+   o transform depois (o hover dos cartões continua funcionando).
+   Só com prefers-reduced-motion: no-preference. */
+@media (prefers-reduced-motion: no-preference) {
+  .deliverable-card,
+  .today-summary__card,
+  .mentor-stats > article {
+    animation: rise-card-in 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+  .deliverable-card:nth-child(2),
+  .today-summary__card:nth-child(2),
+  .mentor-stats > article:nth-child(2) {
+    animation-delay: 0.06s;
+  }
+  .deliverable-card:nth-child(3),
+  .today-summary__card:nth-child(3),
+  .mentor-stats > article:nth-child(3) {
+    animation-delay: 0.12s;
+  }
+  .deliverable-card:nth-child(n + 4),
+  .today-summary__card:nth-child(n + 4),
+  .mentor-stats > article:nth-child(n + 4) {
+    animation-delay: 0.18s;
+  }
+  .modal-backdrop .content-modal {
+    animation: rise-modal-in 0.28s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+  .deliverable-card__open svg {
+    transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .deliverable-card__open:hover svg,
+  .deliverable-card__open:focus-visible svg {
+    transform: translateX(2px);
+  }
+  .deliverable-card {
+    transition:
+      transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1),
+      border-color 0.25s,
+      box-shadow 0.25s;
+  }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .deliverable-card:hover {
+    transform: translateY(-3px);
+    border-color: var(--platform-line-strong, rgba(215, 176, 122, 0.56));
+    box-shadow: 0 14px 28px rgba(0, 0, 0, 0.22);
+  }
+}
+@keyframes rise-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes rise-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
   }
 }
