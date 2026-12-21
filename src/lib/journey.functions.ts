@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- compatibility facade; Edge Function validates inputs */
 import { createEdgeFunction } from "./edge-function-client";
+import type { OneToOneWindow } from "./one-to-one-window";
 
 export const journeyFormats = [
   "questionnaire",
@@ -73,6 +74,8 @@ export type NextJourneyStep = {
   resourceUrl?: string | null;
   scheduledAt?: string | null;
   forecastLabel?: string | null;
+  /** Período para marcar o 1:1 (abre ao concluir a etapa anterior, 14 dias). */
+  bookingWindow?: OneToOneWindow | null;
   releaseAt?: string | null;
   progressStatus?: "not_started" | "in_progress" | "awaiting_confirmation" | "completed";
   hasStageContent?: boolean;

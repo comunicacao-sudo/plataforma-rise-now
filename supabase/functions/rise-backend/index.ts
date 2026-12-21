@@ -967,6 +967,30 @@ async function nextStepForecast(c: Context, step: any): Promise<string | null> {
   }
 }
 
+/**
+ * Período do 1:1 de cada etapa da participante (migration 20261221120000_periodo_do_1a1).
+ * Abre quando a etapa anterior é concluída e dura 14 dias. Falha aqui não derruba a tela.
+ */
+async function oneToOneWindows(
+  admin: any,
+  enrollmentId: string | null | undefined,
+): Promise<Map<string, { opensOn: string; closesOn: string }>> {
+  const windows = new Map<string, { opensOn: string; closesOn: string }>();
+  if (!enrollmentId) return windows;
+  try {
+    const { data, error } = await admin
+      .from("one_to_one_windows")
+      .select("step_key, opens_on, closes_on")
+      .eq("enrollment_id", enrollmentId);
+    if (error) return windows;
+    for (const w of data ?? [])
+      windows.set(String(w.step_key), { opensOn: w.opens_on, closesOn: w.closes_on });
+  } catch {
+    // A tabela pode ainda não existir enquanto a migration não for aplicada.
+  }
+  return windows;
+}
+
 async function journeyAction(c: Context, action: string, d: any) {
   if (action === "updateJourneyPillar") {
     await requireStaff(c);
@@ -1003,7 +1027,11 @@ async function journeyAction(c: Context, action: string, d: any) {
         if (!date || Date.parse(date) < Date.now()) date = m.scheduled_at;
       }
       if (date) data.scheduledAt = date;
-      if (!data.scheduledAt) data.forecastLabel = await nextStepForecast(c, data);
+      if (!data.scheduledAt) {
+        data.forecastLabel = await nextStepForecast(c, data);
+        data.bookingWindow =
+          (await oneToOneWindows(c.admin, data.enrollmentId)).get(String(data.stepKey)) ?? null;
+      }
     }
     return data;
   }
@@ -1538,6 +1566,7 @@ async function loadLibrary(
     const old = dates.get(key);
     if (!old || Date.parse(old) < Date.now()) dates.set(key, meeting.scheduled_at);
   }
+  const bookingWindows = await oneToOneWindows(admin, enrollment.id);
 
   const items = await Promise.all(
     allowed.map(async (s: any) => {
@@ -1728,6 +1757,9 @@ async function loadLibrary(
             : undefined,
         scheduledAt: dates.get(s.stable_key) ?? s.scheduled_at,
         forecastLabel: s.forecast_label ?? null,
+        bookingWindow: dates.get(s.stable_key)
+          ? null
+          : (bookingWindows.get(String(s.stable_key)) ?? null),
         releaseAt: s.release_at,
         topics:
           Array.isArray(stageVideo?.topics) && stageVideo.topics.length

@@ -493,6 +493,10 @@ Deno.serve(async (request: Request) => {
   const meetingSteps = await admin.rpc("complete_finished_meeting_steps");
   if (meetingSteps.error)
     console.error("[rise-cron] conclusão automática de encontros", meetingSteps.error.message);
+  // Período do 1:1: abre 14 dias quando a etapa anterior é concluída e avisa no sino
+  // (migration 20261221120000_periodo_do_1a1.sql).
+  const oneToOne = await admin.rpc("refresh_one_to_one_windows");
+  if (oneToOne.error) console.error("[rise-cron] período do 1:1", oneToOne.error.message);
   // A retenção roda mesmo quando o WhatsApp está desligado.
   let trashCleanup = null;
   try {

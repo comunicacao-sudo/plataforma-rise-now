@@ -21,6 +21,7 @@ import { queueNoteSave } from "@/lib/note-save-queue";
 import { supabase } from "@/integrations/supabase/client";
 import { liveJourneyQueryOptions } from "@/lib/journey-sync";
 import { stepDateLabel } from "@/lib/journey-forecast";
+import type { OneToOneWindow } from "@/lib/one-to-one-window";
 import { findJourneyContentForLesson } from "@/lib/journey-navigation";
 import type { JourneyContentItem } from "@/lib/content.functions";
 import { CalendarButtons, MaterialsList } from "@/components/rise-extras";
@@ -491,10 +492,13 @@ export function LessonScreen({
   trail,
   onClose,
   forecastLabel = null,
+  bookingWindow = null,
 }: {
   lesson: TrailLesson;
   trail: Trail;
   onClose: () => void;
+  /** Período para marcar o 1:1; o prazo vence a previsão. */
+  bookingWindow?: OneToOneWindow | null;
   /** Previsão da etapa na jornada, mostrada enquanto não há data marcada. */
   forecastLabel?: string | null;
 }) {
@@ -551,7 +555,7 @@ export function LessonScreen({
               <h2>
                 {lesson.scheduledAt
                   ? formatWhen(lesson.scheduledAt)
-                  : stepDateLabel(null, forecastLabel, "Data a confirmar")}
+                  : stepDateLabel(null, forecastLabel, "Data a confirmar", bookingWindow)}
               </h2>
               <p>
                 {meetingPast
@@ -953,6 +957,7 @@ export function TrailAgenda({
                   d ? formatWhen(m.scheduledAt) : null,
                   findJourneyContentForLesson(m, journeyItems)?.forecastLabel,
                   "Data a confirmar",
+                  findJourneyContentForLesson(m, journeyItems)?.bookingWindow,
                 )}
               </p>
             </div>

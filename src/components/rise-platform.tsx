@@ -1275,6 +1275,10 @@ function MenteeArea({
             findJourneyContentForLesson(lesson, journeyLibrary.data?.items ?? [])?.forecastLabel ??
             null
           }
+          bookingWindow={
+            findJourneyContentForLesson(lesson, journeyLibrary.data?.items ?? [])?.bookingWindow ??
+            null
+          }
         />
       ) : null}
     </>

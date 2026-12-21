@@ -19,7 +19,7 @@ import { NextMeetingMini } from "@/components/rise-ops";
 import type { Trail, TrailLesson } from "@/components/rise-trail";
 import type { JourneyContentItem, JourneyResume, NotebookEntry } from "@/lib/content.functions";
 import { formatMinutes, lessonMinutes } from "@/lib/journey-duration";
-import { forecastText } from "@/lib/journey-forecast";
+import { stepWhenText } from "@/lib/journey-forecast";
 import {
   buildJourneyTimelineItems,
   isJourneyTimelineItemDisabled,
@@ -136,8 +136,8 @@ export function JourneyHub({
     const watched = videos.filter((video) => video.completed).length;
     const scheduled = content?.scheduledAt ?? null;
     const future = scheduled ? Date.parse(scheduled) > Date.now() : false;
-    // Sem data marcada, a previsão da mentora ("Previsto: 14 a 23/12").
-    const forecast = forecastText(content?.forecastLabel);
+    // Com período do 1:1 aberto, o prazo ("Marque até 04/01") vence a previsão.
+    const forecast = stepWhenText(content?.forecastLabel, content?.bookingWindow);
     const minutes = videos.reduce((sum, video) => sum + (video.durationMinutes ?? 0), 0);
     const meta =
       kind === "video" && videos.length > 1

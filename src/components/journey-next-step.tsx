@@ -1,6 +1,6 @@
 import { ArrowRight, CalendarDays, Clock3, Play, Video } from "lucide-react";
 
-import { forecastText } from "@/lib/journey-forecast";
+import { stepWhenText } from "@/lib/journey-forecast";
 import type { NextJourneyStep } from "@/lib/journey.functions";
 
 function formatDate(value?: string | null) {
@@ -46,8 +46,8 @@ function metadata(step: NextJourneyStep) {
   }
   if (step.durationMinutes)
     items.push({ icon: "clock", label: `Duração prevista: ${step.durationMinutes} min` });
-  // Data marcada vence; sem ela, a previsão da mentora ("Previsto: 14 a 23/12").
-  const when = formatDate(step.scheduledAt) ?? forecastText(step.forecastLabel);
+  // Com período do 1:1 aberto, o prazo ("Marque até 04/01") vence a previsão.
+  const when = formatDate(step.scheduledAt) ?? stepWhenText(step.forecastLabel, step.bookingWindow);
   if (when) items.push({ icon: "calendar", label: when });
   return items;
 }

@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- compatibility facade; Edge Function validates inputs */
 import { createEdgeFunction } from "./edge-function-client";
+import type { OneToOneWindow } from "./one-to-one-window";
 
 export const videoFormats = [
   "recorded_class",
@@ -86,6 +87,8 @@ export type JourneyContentItem = {
   scheduledAt: string | null;
   /** Previsão escrita pela mentora ("14 a 23/12"), sem o prefixo "Previsto:". */
   forecastLabel?: string | null;
+  /** Período para marcar o 1:1 (abre ao concluir a etapa anterior, 14 dias). */
+  bookingWindow?: OneToOneWindow | null;
   releaseAt: string | null;
   topics: string[];
   materials: JourneyMaterial[];
