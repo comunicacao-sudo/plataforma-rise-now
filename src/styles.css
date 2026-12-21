@@ -2743,6 +2743,14 @@ html[data-theme="light"] .login-panel .form-error {
   cursor: wait;
   opacity: 0.55;
 }
+/* Equipe marcando o 1:1 por uma mentorada (Fase 1 do assistente de agenda). */
+.booking-mentees {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  max-height: 50vh;
+  overflow-y: auto;
+}
 .booking-slots {
   display: grid;
   gap: 1rem;

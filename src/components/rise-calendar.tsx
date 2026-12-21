@@ -12,6 +12,7 @@ import {
   Play,
   Plus,
   Trash2,
+  UserRoundPlus,
   UsersRound,
   X,
 } from "lucide-react";
@@ -24,6 +25,7 @@ import {
   createBookingOffering,
   getAvailableBookingSlots,
   getCalendarOverview,
+  listBookableMentees,
   listBookingOfferings,
   listMyBookings,
   type BookingOffering,
@@ -483,6 +485,7 @@ export function StaffBookingOfferings({ directory }: { directory: RiseDirectory 
   const [open, setOpen] = useState(false);
   const [busyId, setBusyId] = useState("");
   const [message, setMessage] = useState("");
+  const [bookingFor, setBookingFor] = useState<BookingOffering | null>(null);
   async function toggle(item: BookingOffering) {
     setBusyId(item.id);
     setMessage("");
@@ -561,6 +564,16 @@ export function StaffBookingOfferings({ directory }: { directory: RiseDirectory 
               ))}
             </div>
             <div className="booking-offering__actions">
+              {item.status === "active" ? (
+                <button
+                  className="button button--primary"
+                  type="button"
+                  disabled={busyId === item.id}
+                  onClick={() => setBookingFor(item)}
+                >
+                  <UserRoundPlus size={15} /> Marcar por uma mentorada
+                </button>
+              ) : null}
               <button
                 className="button button--glass"
                 type="button"
@@ -597,6 +610,23 @@ export function StaffBookingOfferings({ directory }: { directory: RiseDirectory 
           {message}
         </p>
       ) : null}
+      {bookingFor ? (
+        <BookForMentee
+          offering={bookingFor}
+          onClose={() => setBookingFor(null)}
+          onBooked={(name, startsAt) =>
+            setMessage(
+              `1:1 marcado para ${name} em ${new Date(startsAt).toLocaleString("pt-BR", {
+                weekday: "long",
+                day: "2-digit",
+                month: "2-digit",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}. O convite com o Meet foi enviado por e-mail.`,
+            )
+          }
+        />
+      ) : null}
       {open ? (
         <OfferingModal
           directory={directory}
@@ -610,14 +640,104 @@ export function StaffBookingOfferings({ directory }: { directory: RiseDirectory 
   );
 }
 
-function SlotPicker({
+/**
+ * Equipe: escolher a mentorada e marcar o 1:1 por ela (Fase 1 do assistente de agenda).
+ * Só aparecem mentoradas das turmas desta disponibilidade.
+ */
+function BookForMentee({
   offering,
   onClose,
   onBooked,
 }: {
   offering: BookingOffering;
   onClose: () => void;
+  onBooked: (name: string, startsAt: string) => void;
+}) {
+  const load = useServerFn(listBookableMentees);
+  const query = useQuery({ queryKey: ["bookable-mentees"], queryFn: () => load() });
+  const [search, setSearch] = useState("");
+  const [chosen, setChosen] = useState<{ enrollmentId: string; name: string } | null>(null);
+  const mentees = (query.data?.mentees ?? []).filter(
+    (m) =>
+      (!offering.cohortIds.length || (m.cohortId && offering.cohortIds.includes(m.cohortId))) &&
+      m.name.toLowerCase().includes(search.trim().toLowerCase()),
+  );
+  if (chosen)
+    return (
+      <SlotPicker
+        offering={offering}
+        mentee={chosen}
+        onClose={onClose}
+        onBooked={(startsAt) => onBooked(chosen.name, startsAt)}
+      />
+    );
+  return (
+    <div
+      className="modal-backdrop"
+      role="presentation"
+      onMouseDown={(event) => event.target === event.currentTarget && onClose()}
+    >
+      <section
+        className="content-modal ops-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Escolher a mentorada"
+      >
+        <button className="modal-close" type="button" onClick={onClose} aria-label="Fechar">
+          <X size={21} />
+        </button>
+        <div className="content-modal__body ops-form">
+          <span className="eyebrow eyebrow--gold">{offering.mentorName}</span>
+          <h2>Marcar {offering.title} por uma mentorada</h2>
+          <p>Escolha quem vai ao encontro. Ela recebe o convite com o Meet por e-mail.</p>
+          <Field label="Buscar pelo nome">
+            <input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Ex.: Diogo"
+              autoFocus
+            />
+          </Field>
+          {query.isLoading ? <p className="ops-muted">Carregando mentoradas…</p> : null}
+          {query.error ? (
+            <p className="form-message">
+              {userErrorMessage(query.error, "Não foi possível carregar as mentoradas.")}
+            </p>
+          ) : null}
+          <div className="booking-mentees">
+            {mentees.map((m) => (
+              <button
+                type="button"
+                className="button button--glass"
+                key={m.enrollmentId}
+                onClick={() => setChosen({ enrollmentId: m.enrollmentId, name: m.name })}
+              >
+                {m.name}
+              </button>
+            ))}
+            {!query.isLoading && !query.error && !mentees.length ? (
+              <p className="ops-empty">
+                Nenhuma mentorada ativa encontrada para esta disponibilidade.
+              </p>
+            ) : null}
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function SlotPicker({
+  offering,
+  onClose,
+  onBooked,
+  mentee = null,
+}: {
+  offering: BookingOffering;
+  onClose: () => void;
   onBooked?: (startsAt: string) => void;
+  /** Equipe marcando por uma mentorada; sem isso, quem marca é a própria mentorada. */
+  mentee?: { enrollmentId: string; name: string } | null;
 }) {
   const qc = useQueryClient();
   const load = useServerFn(getAvailableBookingSlots);
@@ -625,10 +745,15 @@ function SlotPicker({
   const start = atStart(new Date());
   const end = addDays(start, 31);
   const query = useQuery({
-    queryKey: ["booking-slots", offering.id],
+    queryKey: ["booking-slots", offering.id, mentee?.enrollmentId ?? "me"],
     queryFn: () =>
       load({
-        data: { offeringId: offering.id, startsAt: start.toISOString(), endsAt: end.toISOString() },
+        data: {
+          offeringId: offering.id,
+          startsAt: start.toISOString(),
+          endsAt: end.toISOString(),
+          ...(mentee ? { enrollmentId: mentee.enrollmentId } : {}),
+        },
       }),
   });
   const [busy, setBusy] = useState("");
@@ -648,7 +773,12 @@ function SlotPicker({
     setMessage("");
     try {
       await book({
-        data: { offeringId: offering.id, startsAt: slot.startsAt, endsAt: slot.endsAt },
+        data: {
+          offeringId: offering.id,
+          startsAt: slot.startsAt,
+          endsAt: slot.endsAt,
+          ...(mentee ? { enrollmentId: mentee.enrollmentId } : {}),
+        },
       });
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["meetings"] }),
@@ -681,9 +811,13 @@ function SlotPicker({
         </button>
         <div className="content-modal__body ops-form">
           <span className="eyebrow eyebrow--gold">{offering.mentorName}</span>
-          <h2>{offering.title}</h2>
-          <p>{offering.description || "Escolha um dia e horário livre para o seu encontro."}</p>
-          {query.data && !query.data.googleConnected ? (
+          <h2>{mentee ? `${offering.title} · ${mentee.name}` : offering.title}</h2>
+          <p>
+            {mentee
+              ? `Escolha um horário livre na agenda de ${offering.mentorName} para ${mentee.name}.`
+              : offering.description || "Escolha um dia e horário livre para o seu encontro."}
+          </p>
+          {query.data && !query.data.googleConnected && !mentee ? (
             <p className="rise-calendar__notice">
               Antes de escolher, confira se o horário está livre na sua agenda. Se quiser, conecte
               seu Google Agenda no topo da Agenda: assim os horários em conflito somem desta lista.
@@ -746,7 +880,8 @@ function SlotPicker({
                     minute: "2-digit",
                   })}
                 </strong>{" "}
-                com {offering.mentorName}?
+                com {offering.mentorName}
+                {mentee ? ` para ${mentee.name}` : ""}?
               </p>
               <div>
                 <button

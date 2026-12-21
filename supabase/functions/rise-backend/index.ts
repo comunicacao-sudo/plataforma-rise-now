@@ -3828,6 +3828,26 @@ async function activeEnrollment(c: Context) {
   return data;
 }
 
+/**
+ * Matrícula do 1:1: a da própria mentorada, ou (equipe) a matrícula escolhida para marcar
+ * o 1:1 por ela. Fase 1 do assistente de agenda (decisão party-2026-12-21).
+ */
+async function bookingEnrollment(c: Context, d: any) {
+  if (!d?.enrollmentId) return activeEnrollment(c);
+  await requireStaff(c);
+  const { data, error } = await c.admin
+    .from("enrollments")
+    .select(
+      "id, cohort_id, mentee_id, mentee:profiles!enrollments_mentee_id_fkey(email, full_name, display_name)",
+    )
+    .eq("id", String(d.enrollmentId))
+    .eq("status", "ativa")
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("Matrícula não encontrada ou inativa.");
+  return data;
+}
+
 async function offeringById(c: Context, id: string) {
   const { data, error } = await c.admin
     .from("booking_offerings")
@@ -3887,7 +3907,11 @@ async function availableBookingSlots(
       .lt("starts_at", windowEnd.toISOString())
       .gt("ends_at", windowStart.toISOString()),
     googleBusy(offering.mentor_id, windowStart.toISOString(), windowEnd.toISOString()),
-    googleBusy(c.userId, windowStart.toISOString(), windowEnd.toISOString()),
+    googleBusy(
+      enrollment.mentee_id ?? c.userId,
+      windowStart.toISOString(),
+      windowEnd.toISOString(),
+    ),
   ]);
 
   if (reservationsError || exceptionsError)
@@ -4318,8 +4342,29 @@ async function googleAction(c: Context, action: string, d: any) {
     return { offerings, staff };
   }
 
+  if (action === "listBookableMentees") {
+    await requireStaff(c);
+    const { data, error } = await c.admin
+      .from("enrollments")
+      .select(
+        "id, cohort_id, mentee:profiles!enrollments_mentee_id_fkey(full_name, display_name, email)",
+      )
+      .eq("status", "ativa");
+    if (error) throw new Error(error.message);
+    return {
+      mentees: (data ?? [])
+        .map((row: any) => ({
+          enrollmentId: row.id,
+          cohortId: row.cohort_id,
+          name:
+            row.mentee?.display_name || row.mentee?.full_name || row.mentee?.email || "Mentorada",
+        }))
+        .sort((a: any, b: any) => a.name.localeCompare(b.name, "pt-BR")),
+    };
+  }
+
   if (action === "getAvailableBookingSlots") {
-    const enrollment = await activeEnrollment(c);
+    const enrollment = await bookingEnrollment(c, d);
     const offering = await offeringById(c, d.offeringId);
     return availableBookingSlots(c, offering, enrollment, d.startsAt, d.endsAt);
   }
@@ -4351,7 +4396,7 @@ async function googleAction(c: Context, action: string, d: any) {
   }
 
   if (action === "bookOneToOne") {
-    const enrollment = await activeEnrollment(c);
+    const enrollment = await bookingEnrollment(c, d);
     const offering = await offeringById(c, d.offeringId);
     const availability = await availableBookingSlots(c, offering, enrollment, d.startsAt, d.endsAt);
     // O Google de quem participa é opcional: quando conectado, os horários em conflito já
@@ -4410,6 +4455,12 @@ async function googleAction(c: Context, action: string, d: any) {
         p_join_url: event.hangoutLink ?? null,
       });
       if (confirmError) throw new Error(confirmError.message);
+      if (d.enrollmentId)
+        await audit(c, "one_to_one_booked_for_mentee", reservation.id, {
+          enrollmentId: enrollment.id,
+          offeringId: offering.id,
+          startsAt: slot.startsAt,
+        });
       return { ok: true, meetingId };
     } catch (error) {
       const compensation = await c.admin.rpc("cancel_booking_atomic", {
@@ -5273,6 +5324,7 @@ const groups = {
     "bookOneToOne",
     "cancelOneToOne",
     "listMyBookings",
+    "listBookableMentees",
   ]),
   whatsapp: new Set([
     "getWhatsAppAdminState",

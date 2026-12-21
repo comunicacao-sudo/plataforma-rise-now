@@ -78,10 +78,16 @@ export const listBookingOfferings = createEdgeFunction<
 export const createBookingOffering: any = createEdgeFunction("createBookingOffering");
 export const updateBookingOffering: any = createEdgeFunction("updateBookingOffering");
 export const getAvailableBookingSlots = createEdgeFunction<
-  { offeringId: string; startsAt: string; endsAt: string },
+  /** enrollmentId: só a equipe, para marcar o 1:1 por uma mentorada. */
+  { offeringId: string; startsAt: string; endsAt: string; enrollmentId?: string },
   { slots: Array<{ startsAt: string; endsAt: string }>; googleConnected: boolean }
 >("getAvailableBookingSlots");
 export const bookOneToOne: any = createEdgeFunction("bookOneToOne");
+/** Mentoradas com matrícula ativa, para a equipe marcar o 1:1 por elas. */
+export const listBookableMentees = createEdgeFunction<
+  undefined,
+  { mentees: Array<{ enrollmentId: string; cohortId: string | null; name: string }> }
+>("listBookableMentees");
 export const cancelOneToOne: any = createEdgeFunction("cancelOneToOne");
 export const listMyBookings = createEdgeFunction<
   undefined,

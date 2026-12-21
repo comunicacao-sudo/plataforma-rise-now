@@ -94,6 +94,15 @@ test("agenda unifies Google events, collective meetings and named 1:1 booking", 
   assert.match(googleCalendar, /\/calendar\/v3\/freeBusy/);
   assert.match(backend, /action === "getCalendarOverview"/);
   assert.match(backend, /action === "bookOneToOne"/);
+  // Fase 1 do assistente: só a equipe marca o 1:1 por uma mentorada (enrollmentId),
+  // e os conflitos de agenda são os da mentorada, não os de quem está logada.
+  assert.match(
+    backend,
+    /if \(!d\?\.enrollmentId\) return activeEnrollment\(c\);\s+await requireStaff\(c\);/,
+  );
+  assert.match(backend, /googleBusy\(\s*enrollment\.mentee_id \?\? c\.userId/);
+  assert.match(backend, /"one_to_one_booked_for_mentee"/);
+  assert.match(calendar, /Marcar por uma mentorada/);
   assert.match(backend, /d\.audience === "cohorts"/);
   assert.match(calendar, /"month", "week", "day"/);
   assert.match(calendar, /Cada participante escolhe o horário, sem escolher a mentora/);
