@@ -24,6 +24,7 @@ import { protectedOperations } from "../_shared/protected-operations.ts";
 import { proofHash } from "../_shared/protected-resources.ts";
 import { authorizedDriveAccess, googleDriveScope, hasDriveScope } from "../_shared/google-drive.ts";
 import { computeBookingSlots } from "../_shared/booking-slots.ts";
+import { bookingEmptyReason } from "../_shared/booking-empty-reason.ts";
 import { contentRequestAllowed } from "../_shared/content-access.ts";
 import { journeyProgressByEnrollment } from "../_shared/journey-progress.ts";
 import { listRise90Stale } from "../_shared/rise90-stale.ts";
@@ -3918,21 +3919,29 @@ async function availableBookingSlots(
     throw new Error("Não foi possível conferir os horários reservados.");
   if (!mentorGoogle.connected)
     throw new Error("A mentora precisa reconectar o Google Agenda antes de liberar reservas.");
-  const busy = [
-    ...(reservations ?? []).map((r: any) => ({ startsAt: r.starts_at, endsAt: r.ends_at })),
-    ...mentorGoogle.busy,
-    ...menteeGoogle.busy,
-    ...(exceptions ?? [])
-      .filter((item: any) => !item.is_available)
-      .map((item: any) => ({ startsAt: item.starts_at, endsAt: item.ends_at })),
-  ];
+  const reservas = (reservations ?? []).map((r: any) => ({
+    startsAt: r.starts_at,
+    endsAt: r.ends_at,
+  }));
+  const bloqueios = (exceptions ?? [])
+    .filter((item: any) => !item.is_available)
+    .map((item: any) => ({ startsAt: item.starts_at, endsAt: item.ends_at }));
+  const google = [...mentorGoogle.busy, ...menteeGoogle.busy];
+  const busy = [...reservas, ...google, ...bloqueios];
   const result = computeBookingSlots(
     offering,
     windowStart.toISOString(),
     windowEnd.toISOString(),
     busy,
   );
-  return { slots: result, googleConnected: menteeGoogle.connected };
+  const emptyReason = result.length
+    ? null
+    : bookingEmptyReason(offering, windowStart.toISOString(), windowEnd.toISOString(), {
+        reservas,
+        bloqueios,
+        google,
+      });
+  return { slots: result, googleConnected: menteeGoogle.connected, emptyReason };
 }
 
 async function googleAction(c: Context, action: string, d: any) {
@@ -4311,7 +4320,7 @@ async function googleAction(c: Context, action: string, d: any) {
     const { data, error } = await c.admin
       .from("booking_offerings")
       .select(
-        "id, mentor_id, title, description, duration_minutes, buffer_minutes, cancellation_notice_hours, status, audience, mentor:profiles!booking_offerings_mentor_id_fkey(full_name, display_name), cohorts:booking_offering_cohorts(cohort_id), rules:booking_availability_rules(id, weekday, start_time, end_time, valid_from, valid_until, active)",
+        "id, mentor_id, title, description, duration_minutes, buffer_minutes, booking_notice_hours, cancellation_notice_hours, journey_step_key, status, audience, mentor:profiles!booking_offerings_mentor_id_fkey(full_name, display_name), cohorts:booking_offering_cohorts(cohort_id), rules:booking_availability_rules(id, weekday, start_time, end_time, valid_from, valid_until, active)",
       )
       .is("deleted_at", null)
       .neq("status", "archived")
@@ -4327,17 +4336,21 @@ async function googleAction(c: Context, action: string, d: any) {
         mentorName: item.mentor?.display_name || item.mentor?.full_name || "Mentora RISE",
         durationMinutes: item.duration_minutes,
         bufferMinutes: item.buffer_minutes,
+        bookingNoticeHours: item.booking_notice_hours,
         cancellationNoticeHours: item.cancellation_notice_hours,
+        journeyStepKey: item.journey_step_key,
         status: item.status,
         cohortIds: (item.cohorts ?? []).map((row: any) => row.cohort_id),
-        rules: (item.rules ?? []).map((rule: any) => ({
-          id: rule.id,
-          weekday: rule.weekday,
-          startTime: rule.start_time,
-          endTime: rule.end_time,
-          validFrom: rule.valid_from,
-          validUntil: rule.valid_until,
-        })),
+        rules: (item.rules ?? [])
+          .filter((rule: any) => rule.active !== false)
+          .map((rule: any) => ({
+            id: rule.id,
+            weekday: rule.weekday,
+            startTime: rule.start_time,
+            endTime: rule.end_time,
+            validFrom: rule.valid_from,
+            validUntil: rule.valid_until,
+          })),
       }));
     return { offerings, staff };
   }
@@ -4443,7 +4456,18 @@ async function googleAction(c: Context, action: string, d: any) {
   if (action === "getAvailableBookingSlots") {
     const enrollment = await bookingEnrollment(c, d);
     const offering = await offeringById(c, d.offeringId);
-    return availableBookingSlots(c, offering, enrollment, d.startsAt, d.endsAt);
+    const result = await availableBookingSlots(c, offering, enrollment, d.startsAt, d.endsAt);
+    // Equipe vê qual conta Google da mentora está bloqueando, para conferir se é a certa.
+    let mentorGoogleAccount: string | null = null;
+    if (result.emptyReason === "google_ocupado" && (await isStaff(c))) {
+      try {
+        const who = await googleFetch(offering.mentor_id, "/oauth2/v2/userinfo");
+        if (who.ok) mentorGoogleAccount = (await who.json())?.email ?? null;
+      } catch {
+        mentorGoogleAccount = null;
+      }
+    }
+    return { ...result, mentorGoogleAccount };
   }
 
   if (action === "listMyBookings") {
@@ -4662,6 +4686,192 @@ async function googleAction(c: Context, action: string, d: any) {
       .is("deleted_at", null)
       .eq("id", d.id);
     if (error) throw new Error(error.message);
+    return { ok: true };
+  }
+
+  if (action === "saveBookingAvailability") {
+    // Editar uma disponibilidade inteira (como no Clube): dados, turmas e horários semanais.
+    const offering = await offeringById(c, d.id);
+    if (!offering) throw new Error("Disponibilidade não encontrada.");
+    const title = String(d.title ?? "").trim();
+    if (title.length < 3 || title.length > 120)
+      throw new Error("Informe um nome de 3 a 120 letras.");
+    const duration = Number(d.durationMinutes);
+    const buffer = Number(d.bufferMinutes);
+    const notice = Number(d.bookingNoticeHours);
+    const cancel = Number(d.cancellationNoticeHours);
+    if (!(duration >= 15 && duration <= 240)) throw new Error("Duração entre 15 e 240 minutos.");
+    if (!(buffer >= 0 && buffer <= 120)) throw new Error("Intervalo entre 0 e 120 minutos.");
+    if (!(notice >= 0 && notice <= 720) || !(cancel >= 0 && cancel <= 720))
+      throw new Error("Antecedência entre 0 e 720 horas.");
+    if (!Array.isArray(d.rules) || !d.rules.length)
+      throw new Error("Informe pelo menos um horário semanal.");
+    const isDate = (v: unknown) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+    const isTime = (v: unknown) => typeof v === "string" && /^\d{2}:\d{2}(:\d{2})?$/.test(v);
+    const rules = d.rules.map((rule: any) => {
+      const weekday = Number(rule.weekday);
+      if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6)
+        throw new Error("Dia da semana inválido.");
+      if (!isTime(rule.startTime) || !isTime(rule.endTime) || rule.endTime <= rule.startTime)
+        throw new Error("O horário final precisa ser depois do inicial.");
+      if (!isDate(rule.validFrom)) throw new Error("Informe a data de início.");
+      if (rule.validUntil && (!isDate(rule.validUntil) || rule.validUntil < rule.validFrom))
+        throw new Error("A validade precisa terminar depois do início.");
+      return {
+        offering_id: offering.id,
+        weekday,
+        start_time: rule.startTime,
+        end_time: rule.endTime,
+        valid_from: rule.validFrom,
+        valid_until: rule.validUntil || null,
+        slot_interval_minutes: Math.min(240, duration + buffer),
+      };
+    });
+    const cohortIds = [...new Set((d.cohortIds ?? []).filter(Boolean))] as string[];
+    const { error: updateError } = await c.admin
+      .from("booking_offerings")
+      .update({
+        title,
+        description: String(d.description ?? "").trim() || null,
+        journey_step_key: d.journeyStepKey || null,
+        duration_minutes: duration,
+        buffer_minutes: buffer,
+        booking_notice_hours: notice,
+        cancellation_notice_hours: cancel,
+        audience: cohortIds.length ? "cohorts" : "all",
+        updated_at: new Date().toISOString(),
+      })
+      .is("deleted_at", null)
+      .eq("id", offering.id);
+    if (updateError) throw new Error(updateError.message);
+    const { error: cohortDeleteError } = await c.admin
+      .from("booking_offering_cohorts")
+      .delete()
+      .eq("offering_id", offering.id);
+    if (cohortDeleteError) throw new Error(cohortDeleteError.message);
+    if (cohortIds.length) {
+      const { error: cohortError } = await c.admin
+        .from("booking_offering_cohorts")
+        .insert(cohortIds.map((cohort_id) => ({ offering_id: offering.id, cohort_id })));
+      if (cohortError) throw new Error(cohortError.message);
+    }
+    // Troca os horários; se a gravação falhar, devolve os horários antigos.
+    const previous = (offering.rules ?? []).map((rule: any) => ({
+      offering_id: offering.id,
+      weekday: rule.weekday,
+      start_time: rule.start_time,
+      end_time: rule.end_time,
+      valid_from: rule.valid_from,
+      valid_until: rule.valid_until,
+      slot_interval_minutes: rule.slot_interval_minutes,
+      active: rule.active,
+    }));
+    const { error: deleteError } = await c.admin
+      .from("booking_availability_rules")
+      .delete()
+      .eq("offering_id", offering.id);
+    if (deleteError) throw new Error(deleteError.message);
+    const { error: rulesError } = await c.admin.from("booking_availability_rules").insert(rules);
+    if (rulesError) {
+      if (previous.length) await c.admin.from("booking_availability_rules").insert(previous);
+      throw new Error(rulesError.message);
+    }
+    await audit(c, "booking_offering_updated", offering.id, {
+      title,
+      durationMinutes: duration,
+      bufferMinutes: buffer,
+      bookingNoticeHours: notice,
+      cancellationNoticeHours: cancel,
+      cohortIds,
+      rules: d.rules,
+    });
+    return { ok: true };
+  }
+
+  if (action === "extendBookingValidity") {
+    const until = String(d.validUntil ?? "");
+    if (!d.id || !/^\d{4}-\d{2}-\d{2}$/.test(until)) throw new Error("Escolha a nova data.");
+    if (until < new Date().toISOString().slice(0, 10))
+      throw new Error("A nova validade precisa ser hoje ou depois.");
+    const { data, error } = await c.admin
+      .from("booking_availability_rules")
+      .update({ valid_until: until })
+      .eq("offering_id", d.id)
+      .lte("valid_from", until)
+      .select("id");
+    if (error) throw new Error(error.message);
+    await audit(c, "booking_validity_extended", d.id, {
+      validUntil: until,
+      rules: data?.length ?? 0,
+    });
+    return { ok: true, updated: data?.length ?? 0 };
+  }
+
+  if (action === "listBookingBlocks") {
+    if (!d.offeringId) throw new Error("Disponibilidade não informada.");
+    const { data, error } = await c.admin
+      .from("booking_availability_exceptions")
+      .select("id, starts_at, ends_at, reason")
+      .eq("offering_id", d.offeringId)
+      .eq("is_available", false)
+      .gt("ends_at", new Date().toISOString())
+      .order("starts_at");
+    if (error) throw new Error(error.message);
+    return {
+      blocks: (data ?? []).map((row: any) => ({
+        id: row.id,
+        startsAt: row.starts_at,
+        endsAt: row.ends_at,
+        reason: row.reason,
+      })),
+    };
+  }
+
+  if (action === "addBookingBlock") {
+    const startsAt = new Date(d.startsAt);
+    const endsAt = new Date(d.endsAt);
+    if (
+      !d.offeringId ||
+      !Number.isFinite(+startsAt) ||
+      !Number.isFinite(+endsAt) ||
+      endsAt <= startsAt
+    )
+      throw new Error("Informe o período do bloqueio.");
+    const reason =
+      String(d.reason ?? "")
+        .trim()
+        .slice(0, 200) || null;
+    const { data, error } = await c.admin
+      .from("booking_availability_exceptions")
+      .insert({
+        offering_id: d.offeringId,
+        starts_at: startsAt.toISOString(),
+        ends_at: endsAt.toISOString(),
+        is_available: false,
+        reason,
+      })
+      .select("id")
+      .single();
+    if (error) throw new Error(error.message);
+    await audit(c, "booking_block_added", d.offeringId, {
+      startsAt: startsAt.toISOString(),
+      endsAt: endsAt.toISOString(),
+      reason,
+    });
+    return { ok: true, id: data.id };
+  }
+
+  if (action === "removeBookingBlock") {
+    if (!d.id) throw new Error("Bloqueio não informado.");
+    const { data, error } = await c.admin
+      .from("booking_availability_exceptions")
+      .delete()
+      .eq("id", d.id)
+      .eq("is_available", false)
+      .select("offering_id, starts_at, ends_at, reason")
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (data) await audit(c, "booking_block_removed", data.offering_id, data);
     return { ok: true };
   }
 
@@ -5399,6 +5609,11 @@ const groups = {
     "updateBookingOffering",
     "getAvailableBookingSlots",
     "diagnoseBookingAvailability",
+    "saveBookingAvailability",
+    "extendBookingValidity",
+    "listBookingBlocks",
+    "addBookingBlock",
+    "removeBookingBlock",
     "bookOneToOne",
     "cancelOneToOne",
     "listMyBookings",
