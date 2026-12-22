@@ -72,6 +72,13 @@ import {
   sanitizeAutomation,
 } from "../_shared/whatsapp-automations.ts";
 import { sanitizeSendWindow, sendWindowFromSettings } from "../_shared/send-window.ts";
+import {
+  placeTranscript,
+  profileNames,
+  scanDriveTranscripts,
+  summarizePending,
+} from "../_shared/meeting-transcripts.ts";
+import { MIN_TRANSCRIPT_CHARS, cleanTranscriptText } from "../_shared/meeting-transcripts-rules.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -5243,6 +5250,148 @@ async function whatsappAction(c: Context, action: string, d: any) {
   throw new Error("Ação WhatsApp inválida.");
 }
 
+/* ───────────── Gravações do 1:1 (só equipe; plano 2026-12-22, Fase 1) ───────────── */
+
+async function transcriptAction(c: Context, action: string, d: any) {
+  await requireStaff(c);
+  if (action === "listMeetingTranscripts") {
+    const [{ data: rows, error }, { data: scan }] = await Promise.all([
+      c.admin
+        .from("meeting_transcripts")
+        .select(
+          "id, source, title, mentor_user_id, enrollment_id, meeting_id, recorded_at, status, summary, note, attempts, created_at",
+        )
+        .order("recorded_at", { ascending: false, nullsFirst: true })
+        .limit(100),
+      c.admin
+        .from("meeting_transcript_scans")
+        .select("last_scan_at, last_result")
+        .eq("id", 1)
+        .maybeSingle(),
+    ]);
+    if (error) throw new Error(error.message);
+    const enrollmentIds = [
+      ...new Set((rows ?? []).map((r: any) => r.enrollment_id).filter(Boolean)),
+    ];
+    const { data: enrollments } = enrollmentIds.length
+      ? await c.admin.from("enrollments").select("id, mentee_id").in("id", enrollmentIds)
+      : { data: [] };
+    const menteeOf = new Map((enrollments ?? []).map((e: any) => [e.id, e.mentee_id]));
+    const names = await profileNames(c.admin, [
+      ...(rows ?? []).map((r: any) => r.mentor_user_id),
+      ...[...menteeOf.values()],
+    ]);
+    const { data: active } = await c.admin
+      .from("enrollments")
+      .select("id, mentee_id")
+      .eq("status", "ativa");
+    const activeNames = await profileNames(
+      c.admin,
+      (active ?? []).map((e: any) => e.mentee_id),
+    );
+    return {
+      lastScanAt: scan?.last_scan_at ?? null,
+      lastScanResult: scan?.last_result ?? null,
+      transcripts: (rows ?? []).map((r: any) => ({
+        id: r.id,
+        source: r.source,
+        title: r.title,
+        mentorName: names.get(r.mentor_user_id) ?? null,
+        enrollmentId: r.enrollment_id,
+        menteeName: names.get(menteeOf.get(r.enrollment_id)) ?? null,
+        recordedAt: r.recorded_at,
+        status: r.status,
+        summary: r.status === "resumida" ? r.summary : null,
+        note: r.note,
+      })),
+      mentees: (active ?? [])
+        .map((e: any) => ({
+          enrollmentId: e.id,
+          name: activeNames.get(e.mentee_id) ?? "Mentorada",
+        }))
+        .sort((a: any, b: any) => a.name.localeCompare(b.name, "pt-BR")),
+    };
+  }
+  if (action === "scanMeetingTranscriptsNow") {
+    const scan = await scanDriveTranscripts(c.admin, true);
+    const summaries = await summarizePending(c.admin);
+    await audit(c, "meeting_transcripts_scanned", "meeting_transcripts", {
+      contas: scan.contas.length,
+    });
+    return { ok: true, scan, summaries };
+  }
+  if (action === "pasteMeetingTranscript") {
+    const text = cleanTranscriptText(String(d?.text ?? ""));
+    if (text.length < MIN_TRANSCRIPT_CHARS)
+      throw new Error("Cole a transcrição completa do encontro (texto muito curto).");
+    const enrollmentId = String(d?.enrollmentId ?? "");
+    if (!enrollmentId) throw new Error("Escolha a mentorada do encontro.");
+    const { data: enrollment } = await c.admin
+      .from("enrollments")
+      .select("id")
+      .eq("id", enrollmentId)
+      .maybeSingle();
+    if (!enrollment) throw new Error("Mentorada não encontrada.");
+    const recordedAt = d?.recordedAt ? new Date(String(d.recordedAt)) : null;
+    if (recordedAt && Number.isNaN(recordedAt.getTime()))
+      throw new Error("Data do encontro inválida.");
+    const placement = recordedAt ? await placeTranscript(c.admin, recordedAt) : null;
+    const { data, error } = await c.admin
+      .from("meeting_transcripts")
+      .insert({
+        source_ref: `manual:${crypto.randomUUID()}`,
+        source: "manual",
+        title: String(d?.title ?? "Transcrição colada").slice(0, 300),
+        mentor_user_id: c.userId,
+        enrollment_id: enrollmentId,
+        meeting_id:
+          placement?.status === "nova" && placement.enrollmentId === enrollmentId
+            ? placement.meetingId
+            : null,
+        recorded_at: recordedAt?.toISOString() ?? new Date().toISOString(),
+        text,
+        status: "nova",
+      })
+      .select("id")
+      .single();
+    if (error) throw new Error(error.message);
+    await audit(c, "meeting_transcript_pasted", data.id, { enrollmentId });
+    return { ok: true, id: data.id };
+  }
+  if (action === "assignMeetingTranscript" || action === "ignoreMeetingTranscript") {
+    const id = String(d?.id ?? "");
+    const ignore = action === "ignoreMeetingTranscript";
+    const enrollmentId = ignore ? null : String(d?.enrollmentId ?? "");
+    if (!id || (!ignore && !enrollmentId)) throw new Error("Escolha a mentorada do encontro.");
+    const { error } = await c.admin
+      .from("meeting_transcripts")
+      .update(
+        ignore
+          ? {
+              status: "ignorada",
+              note: "Ignorada pela equipe.",
+              updated_at: new Date().toISOString(),
+            }
+          : {
+              status: "nova",
+              enrollment_id: enrollmentId,
+              attempts: 0,
+              ai_response_id: null,
+              note: null,
+              updated_at: new Date().toISOString(),
+            },
+      )
+      .eq("id", id)
+      .in("status", ["sem_mentorada", "erro", "ignorada", "nova"]);
+    if (error) throw new Error(error.message);
+    await audit(c, ignore ? "meeting_transcript_ignored" : "meeting_transcript_assigned", id, {
+      enrollmentId,
+    });
+    return { ok: true };
+  }
+  throw new Error("Operação inválida.");
+}
+
 const groups = {
   protected: new Set([
     "authorizeProtectedOperation",
@@ -5346,6 +5495,13 @@ const groups = {
     "saveWhatsAppGroup",
     "testWhatsAppAutomation",
   ]),
+  transcripts: new Set([
+    "listMeetingTranscripts",
+    "scanMeetingTranscriptsNow",
+    "pasteMeetingTranscript",
+    "assignMeetingTranscript",
+    "ignoreMeetingTranscript",
+  ]),
   profile: new Set([
     "getMentorDirectory",
     "getMyWhatsAppConsent",
@@ -5397,6 +5553,7 @@ async function handleRequest(request: Request): Promise<Response> {
     else if (groups.google.has(action)) result = await googleAction(c, action, d);
     else if (groups.whatsapp.has(action)) result = await whatsappAction(c, action, d);
     else if (groups.automation.has(action)) result = await automationAction(c, action, d);
+    else if (groups.transcripts.has(action)) result = await transcriptAction(c, action, d);
     else return fail("Ação de backend desconhecida.", 404);
     return json(result);
   } catch (error) {
