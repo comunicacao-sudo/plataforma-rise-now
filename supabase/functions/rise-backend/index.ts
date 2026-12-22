@@ -4363,6 +4363,83 @@ async function googleAction(c: Context, action: string, d: any) {
     };
   }
 
+  if (action === "diagnoseBookingAvailability") {
+    // Party 22/12: prova por que uma disponibilidade não gera horários. Só equipe; nenhum token sai.
+    await requireStaff(c);
+    const offering = await offeringById(c, d.offeringId);
+    if (!offering) throw new Error("Disponibilidade não encontrada.");
+    const startsAt = new Date(d.startsAt).toISOString();
+    const endsAt = new Date(d.endsAt).toISOString();
+    const [{ data: reservations }, { data: exceptions }, mentorGoogle] = await Promise.all([
+      c.admin
+        .from("booking_reservations")
+        .select("starts_at, ends_at")
+        .in("status", ["pending", "confirmed"])
+        .eq("mentor_id", offering.mentor_id)
+        .lt("starts_at", endsAt)
+        .gt("ends_at", startsAt),
+      c.admin
+        .from("booking_availability_exceptions")
+        .select("starts_at, ends_at, is_available")
+        .eq("offering_id", offering.id)
+        .lt("starts_at", endsAt)
+        .gt("ends_at", startsAt),
+      googleBusy(offering.mentor_id, startsAt, endsAt),
+    ]);
+    const res = (reservations ?? []).map((r: any) => ({
+      startsAt: r.starts_at,
+      endsAt: r.ends_at,
+    }));
+    const exc = (exceptions ?? [])
+      .filter((r: any) => !r.is_available)
+      .map((r: any) => ({ startsAt: r.starts_at, endsAt: r.ends_at }));
+    const count = (busy: any[]) => computeBookingSlots(offering, startsAt, endsAt, busy).length;
+    let account: string | null = null;
+    let events: any[] = [];
+    try {
+      const who = await googleFetch(offering.mentor_id, "/oauth2/v2/userinfo");
+      if (who.ok) account = (await who.json())?.email ?? null;
+      const params = new URLSearchParams({
+        timeMin: startsAt,
+        timeMax: endsAt,
+        singleEvents: "true",
+        orderBy: "startTime",
+        maxResults: "100",
+      });
+      const list = await googleFetch(
+        offering.mentor_id,
+        `/calendar/v3/calendars/primary/events?${params}`,
+      );
+      if (list.ok)
+        events = ((await list.json())?.items ?? [])
+          .filter((e: any) => e.transparency !== "transparent" && e.status !== "cancelled")
+          .map((e: any) => ({
+            resumo: String(e.summary ?? "(sem título)").slice(0, 60),
+            tipo: e.eventType ?? "default",
+            inicio: e.start?.dateTime ?? e.start?.date,
+            fim: e.end?.dateTime ?? e.end?.date,
+            diaInteiro: !e.start?.dateTime,
+            organizador: e.organizer?.email ?? null,
+            resposta: (e.attendees ?? []).find((a: any) => a.self)?.responseStatus ?? null,
+          }));
+    } catch (error) {
+      console.warn("[diagnóstico agenda] Google", error);
+    }
+    return {
+      contaGoogle: account,
+      googleConectado: mentorGoogle.connected,
+      horarios: {
+        semBloqueio: count([]),
+        comReservas: count(res),
+        comExcecoes: count(exc),
+        comGoogle: count(mentorGoogle.busy),
+        comTudo: count([...res, ...exc, ...mentorGoogle.busy]),
+      },
+      blocosGoogle: mentorGoogle.busy,
+      eventosQueOcupam: events,
+    };
+  }
+
   if (action === "getAvailableBookingSlots") {
     const enrollment = await bookingEnrollment(c, d);
     const offering = await offeringById(c, d.offeringId);
@@ -5321,6 +5398,7 @@ const groups = {
     "createBookingOffering",
     "updateBookingOffering",
     "getAvailableBookingSlots",
+    "diagnoseBookingAvailability",
     "bookOneToOne",
     "cancelOneToOne",
     "listMyBookings",
