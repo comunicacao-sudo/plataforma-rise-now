@@ -83,6 +83,23 @@ export function weeklyLinkPromise(text: string, meetings: Array<{ scheduled_at: 
   );
 }
 
+/**
+ * Ana, 11/12: sempre que houver 1:1 com horário aberto, o cronograma da semana no grupo
+ * pontua isso e lembra a turma de agendar. Sem 1:1 aberto, o texto fica como está.
+ */
+export function oneOnOneReminder(
+  text: string,
+  openOfferings: Array<{ title: string; mentor?: string | null }>,
+  link: string,
+) {
+  if (!openOfferings.length) return text;
+  const lines = openOfferings
+    .map((o) => `• ${o.title}${o.mentor ? ` (${o.mentor})` : ""}`)
+    .filter((line, index, all) => all.indexOf(line) === index)
+    .join("\n");
+  return `${text}\n\n🗓️ *Tem 1:1 com horário aberto!*\n${lines}\n\nAinda não agendou o seu? Não deixa pra depois: escolha o horário na plataforma 👇\n${link}`;
+}
+
 export const AUTOMATION_AUDIENCES = ["group", "mentees", "mentor", "staff", "member"] as const;
 export type AutomationAudience = (typeof AUTOMATION_AUDIENCES)[number];
 
@@ -137,7 +154,7 @@ export const TRIGGER_DEFINITIONS: Record<AutomationTrigger, TriggerDefinition> =
   weekly_schedule: {
     label: "Cronograma da semana",
     description:
-      "Uma vez por semana, no dia e horário escolhidos, com os encontros coletivos e aulas da semana seguinte",
+      "Uma vez por semana, no dia e horário escolhidos, com os encontros coletivos e aulas da semana seguinte (e, se houver 1:1 com horário aberto, o lembrete para agendar)",
     kind: "weekly",
     audiences: ["group"],
     variables: ["semana", "cronograma", "link"],

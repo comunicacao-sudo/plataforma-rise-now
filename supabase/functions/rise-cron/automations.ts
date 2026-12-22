@@ -16,6 +16,7 @@ import {
   formatScheduleLines,
   meetingLinkPromise,
   nextWeekRange,
+  oneOnOneReminder,
   renderAutomation,
   saoPauloParts,
   slotsNoticeAllowed,
@@ -319,9 +320,67 @@ class Context {
       link: appLink({ view: "agenda" }),
     };
     const key = saoPauloParts(this.now).isoDate;
+    const openOneOnOnes = await this.openOneOnOnes(range.end);
     return this.toGroup(a, vars, ["week", key], key, {
-      adjust: (message) => weeklyLinkPromise(message, meetings ?? []),
+      adjust: (message) =>
+        oneOnOneReminder(
+          weeklyLinkPromise(message, meetings ?? []),
+          openOneOnOnes,
+          appLink({ view: "agenda" }),
+        ),
     });
+  }
+
+  /**
+   * 1:1 ativos com pelo menos um horário livre de agora até o fim da semana seguinte.
+   * Mesma regra de vaga do "Horários de 1:1 liberados": agenda Google da mentora,
+   * reservas dela e bloqueios. Mentora sem Google conectado não entra (sem confirmar vaga).
+   */
+  private async openOneOnOnes(until: Date) {
+    const startsAt = this.now.toISOString();
+    const endsAt = until.toISOString();
+    const { data: offerings } = await this.admin
+      .from("booking_offerings")
+      .select("*, rules:booking_availability_rules(*)")
+      .is("deleted_at", null)
+      .eq("status", "active");
+    const { googleBusy } = googleCalendarClient(this.admin);
+    const open: Array<{ title: string; mentor: string | null }> = [];
+    for (const offering of offerings ?? []) {
+      try {
+        const google = await googleBusy(offering.mentor_id, startsAt, endsAt);
+        if (!google.connected) continue;
+        const [{ data: reservations }, { data: exceptions }] = await Promise.all([
+          this.admin
+            .from("booking_reservations")
+            .select("starts_at, ends_at")
+            .eq("mentor_id", offering.mentor_id)
+            .in("status", ["pending", "confirmed"])
+            .lt("starts_at", endsAt)
+            .gt("ends_at", startsAt),
+          this.admin
+            .from("booking_availability_exceptions")
+            .select("starts_at, ends_at, is_available")
+            .eq("offering_id", offering.id)
+            .lt("starts_at", endsAt)
+            .gt("ends_at", startsAt),
+        ]);
+        const busy = [
+          ...google.busy,
+          ...(reservations ?? []).map((r: any) => ({ startsAt: r.starts_at, endsAt: r.ends_at })),
+          ...(exceptions ?? [])
+            .filter((r: any) => !r.is_available)
+            .map((r: any) => ({ startsAt: r.starts_at, endsAt: r.ends_at })),
+        ];
+        if (!computeBookingSlots(offering, startsAt, endsAt, busy, +this.now).length) continue;
+        const mentor = await this.profile(offering.mentor_id);
+        open.push({ title: offering.title, mentor: mentor ? fullName(mentor) : null });
+      } catch (error) {
+        // Falha ao checar um 1:1 não pode segurar o cronograma da semana.
+        console.warn(`[automações] 1:1 ${offering.id}: não deu para checar horários`, error);
+      }
+    }
+    return open;
   }
 
   private async attendeeEnrollmentIds(meeting: any) {

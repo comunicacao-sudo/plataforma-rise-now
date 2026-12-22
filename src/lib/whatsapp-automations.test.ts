@@ -12,6 +12,7 @@ import {
   groupLinkArrives,
   meetingLinkPromise,
   nextWeekRange,
+  oneOnOneReminder,
   renderAutomation,
   sanitizeAutomation,
   slotsNoticeAllowed,
@@ -140,4 +141,25 @@ test("W6: encontro depois das 21h não promete o link no grupo", () => {
     weeklyLinkPromise(weekly, [{ scheduled_at: at2130.toISOString() }]),
     /depois das 21h, o link fica na Agenda/,
   );
+});
+
+test("Ana 11/12: cronograma do grupo lembra de agendar quando há 1:1 aberto", () => {
+  const weekly = DEFAULT_AUTOMATIONS.find((item) => item.key === "weekly_schedule")!.template;
+  const link = "https://board.mentoriarisenow.com.br/?view=agenda";
+  assert.equal(oneOnOneReminder(weekly, [], link), weekly);
+  const withOpen = oneOnOneReminder(
+    weekly,
+    [
+      { title: "Mentoria individual de Direção", mentor: "Camila Mariano" },
+      { title: "Mentoria individual de Direção", mentor: "Camila Mariano" },
+      { title: "1:1 de Carreira", mentor: null },
+    ],
+    link,
+  );
+  assert.ok(withOpen.startsWith(weekly));
+  assert.match(withOpen, /Tem 1:1 com horário aberto/);
+  assert.match(withOpen, /agendou/);
+  assert.equal(withOpen.match(/Mentoria individual de Direção \(Camila Mariano\)/g)?.length, 1);
+  assert.match(withOpen, /• 1:1 de Carreira\n/);
+  assert.ok(withOpen.endsWith(link));
 });
