@@ -849,17 +849,25 @@ export function TrailDeliverables({ trail }: { trail: Trail }) {
             </span>
             <h2>{item.title}</h2>
             <p>{item.question}</p>
-            <div className={`delivery-status delivery-status--${item.status}`}>
-              {statusLabels[item.status]}
-            </div>
             {item.feedback ? (
               <p className="deliverable-card__feedback">
                 <strong>Retorno da sua mentora disponível.</strong> Abra a entrega para ler.
               </p>
             ) : null}
-            <button type="button" className="deliverable-card__open" onClick={() => setOpen(item)}>
-              {item.feedback ? "Ver retorno" : "Abrir entrega"} <ChevronRight size={17} />
-            </button>
+            {/* Rodapé em fluxo normal: acompanha a altura do título e da pergunta (antes era
+                absolute e o texto longo do Mês 2 passava por baixo do selo e do botão). */}
+            <div className="deliverable-card__footer">
+              <div className={`delivery-status delivery-status--${item.status}`}>
+                {statusLabels[item.status]}
+              </div>
+              <button
+                type="button"
+                className="deliverable-card__open"
+                onClick={() => setOpen(item)}
+              >
+                {item.feedback ? "Ver retorno" : "Abrir entrega"} <ChevronRight size={17} />
+              </button>
+            </div>
           </article>
         ))}
       </section>
