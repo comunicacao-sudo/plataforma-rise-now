@@ -27,6 +27,7 @@ import {
   TRANSCRIPT_TASK,
   cleanTranscriptText,
   driveQuery,
+  isRiseTranscriptName,
   isTranscriptName,
   matchTranscript,
   parseTranscriptSummary,
@@ -186,7 +187,13 @@ async function saveScan(admin: any, result: unknown) {
 
 export type ScanResult = {
   pulada?: boolean;
-  contas: Array<{ mentora: string; arquivos?: number; novas?: number; erro?: string }>;
+  contas: Array<{
+    mentora: string;
+    arquivos?: number;
+    novas?: number;
+    foraDaRise?: number;
+    erro?: string;
+  }>;
 };
 
 /** Lê o Drive das mentoras conectadas e guarda as transcrições novas (sem resumir). */
@@ -236,8 +243,19 @@ export async function scanDriveTranscripts(admin: any, force = false): Promise<S
         );
       const knownIds = new Set((known ?? []).map((row: any) => row.source_ref));
       let novas = 0;
+      let foraDaRise = 0;
       for (const file of files.filter((item) => !knownIds.has(item.id))) {
         const recordedAt = recordedAtFromName(file.name);
+        // Só reuniões da RISE: título da RISE ou horário de um 1:1 marcado na plataforma.
+        // As demais não são abertas nem guardadas (Ana, 23/12).
+        let timePlacement: Awaited<ReturnType<typeof placeTranscript>> | null = null;
+        if (!isRiseTranscriptName(file.name)) {
+          timePlacement = await placeTranscript(admin, recordedAt);
+          if (timePlacement.status !== "nova") {
+            foraDaRise += 1;
+            continue;
+          }
+        }
         let text = "";
         let placement;
         try {
@@ -250,7 +268,7 @@ export async function scanDriveTranscripts(admin: any, force = false): Promise<S
                   enrollmentId: null,
                   note: "Arquivo curto demais para ser um encontro.",
                 }
-              : await placeTranscript(admin, recordedAt);
+              : (timePlacement ?? (await placeTranscript(admin, recordedAt)));
         } catch (fileError) {
           if (fileError instanceof DriveScopeError) throw fileError;
           placement = {
@@ -276,7 +294,7 @@ export async function scanDriveTranscripts(admin: any, force = false): Promise<S
         });
         if (!insertError) novas += 1;
       }
-      result.contas.push({ mentora, arquivos: files.length, novas });
+      result.contas.push({ mentora, arquivos: files.length, novas, foraDaRise });
     } catch (accountError) {
       result.contas.push({
         mentora,

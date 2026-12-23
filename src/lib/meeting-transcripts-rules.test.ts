@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  isRiseTranscriptName,
   MAX_TRANSCRIPT_CHARS,
   cleanTranscriptText,
   driveQuery,
@@ -171,4 +172,21 @@ test("entrada da IA leva encontro, retrato e texto", () => {
   assert.equal(input.encontro.data, "2026-12-22");
   assert.equal(input.encontro.mentora, "Camila Mariano");
   assert.equal(input.transcricao, "Olá");
+});
+
+test("só títulos da RISE entram sem depender do horário (Ana, 23/12)", () => {
+  for (const name of [
+    "1:1 RISE | Marcelo Gebeluca - 2026/12/04 13:58 GMT-03:00 - Anotações do Gemini",
+    "RISE NOW · Forward Reflection - 2026/11/25 16:38 GMT-03:00 - Anotações do Gemini",
+    "Vigor & RISE Now - 2026/10/19 16:58 GMT-03:00 - Transcript",
+    "1:1 Mapa de Clareza | Daniele - 2026/10/23 10:58 GMT-03:00 - Transcript",
+  ])
+    assert.equal(isRiseTranscriptName(name), true, name);
+  for (const name of [
+    "Encontro 1:1 · Clube do Empresário Caro - 2026/10/29 14:15 GMT-03:00 - Anotações do Gemini",
+    "VLC 1:1 Refricon | Rodrigo & Camila Um & Paulo Kito - 2026/11/16 14:47 GMT-03:00 - Transcript",
+    "Merlin | entregáveis e próximos passos - 2026/12/03 10:01 GMT-03:00 - Anotações do Gemini",
+    "Reunião sobre franquia Enterprise - 2026/12/03 10:01 GMT-03:00 - Transcript",
+  ])
+    assert.equal(isRiseTranscriptName(name), false, name);
 });

@@ -37,6 +37,15 @@ export function isTranscriptName(name: string) {
   return /transcri|anota[cç][oõ]es do gemini|notes by gemini/i.test(name);
 }
 
+/**
+ * Título que é da RISE (Ana, 23/12): "RISE" em qualquer posição ou "Mapa de Clareza".
+ * Arquivo sem isso só entra se o horário bater com um 1:1 marcado na plataforma;
+ * reuniões de outros negócios no Drive da mentora nunca são abertas nem guardadas.
+ */
+export function isRiseTranscriptName(name: string) {
+  return /\brise\b|mapa de clareza/i.test(name);
+}
+
 /** Consulta do Drive (files.list) para as transcrições e anotações do Meet desde uma data. */
 export function driveQuery(since: string) {
   return [
