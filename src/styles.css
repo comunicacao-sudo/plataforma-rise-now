@@ -15591,3 +15591,52 @@ html[data-theme="light"] .login-panel {
     transform: translateY(6px) scale(0.985);
   }
 }
+
+/* Gravações do 1:1 (Agenda da equipe) — mesmo cartão do Drive, identidade verde/areia/creme. */
+.transcripts-card {
+  margin-top: 1.25rem;
+}
+.transcripts-card__paste {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+.transcripts-card__paste label {
+  display: grid;
+  gap: 0.35rem;
+}
+.transcripts-card select,
+.transcripts-card input,
+.transcripts-card textarea {
+  width: 100%;
+  max-width: 100%;
+  border: 1px solid currentColor;
+  border-radius: 0.6rem;
+  padding: 0.6rem 0.75rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.transcripts-card__assign {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.transcripts-card__assign select {
+  width: auto;
+  min-width: 12rem;
+}
+.transcripts-card__details summary {
+  margin-top: 0.5rem;
+  font-weight: 600;
+}
+.transcripts-card__summary {
+  display: grid;
+  gap: 0.75rem;
+  padding-top: 0.75rem;
+}
+.transcripts-card__summary ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1.1rem;
+}

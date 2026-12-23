@@ -104,6 +104,12 @@ const StaffBookingOfferings = deferredView<
   })),
 );
 
+const MeetingTranscriptsCard = deferredView<object>(() =>
+  import("@/components/meeting-transcripts-card").then((module) => ({
+    default: module.MeetingTranscriptsCard,
+  })),
+);
+
 /* ---------- shared ---------- */
 
 export type StaffView =
@@ -1051,6 +1057,7 @@ function StaffAgenda() {
         </div>
         <RiseCalendar />
         <StaffBookingOfferings directory={dir} />
+        <MeetingTranscriptsCard />
         <div className="section-heading ops-gap">
           <div>
             <h2>Próximos encontros</h2>

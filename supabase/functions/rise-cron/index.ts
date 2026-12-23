@@ -31,6 +31,7 @@ import {
 } from "../_shared/send-pacing.ts";
 import { reconcileGoogleCancellations } from "../_shared/google-cancellations.ts";
 import { purgeTrash } from "../_shared/trash-purge.ts";
+import { runTranscriptStep } from "../_shared/meeting-transcripts.ts";
 
 const env = (name: string) => Deno.env.get(name)?.trim() || null;
 const keyFromJson = (name: string) => {
@@ -497,6 +498,18 @@ Deno.serve(async (request: Request) => {
   // (migration 20261221120000_periodo_do_1a1.sql).
   const oneToOne = await admin.rpc("refresh_one_to_one_windows");
   if (oneToOne.error) console.error("[rise-cron] período do 1:1", oneToOne.error.message);
+  // Gravações do 1:1: lê o Drive das mentoras e anda com os resumos (migration 20261222120000).
+  // Falha aqui nunca segura o resto da rodada.
+  try {
+    const transcripts = await runTranscriptStep(admin);
+    if (transcripts.scanError || transcripts.summaryError)
+      console.error(
+        "[rise-cron] gravações do 1:1",
+        transcripts.scanError ?? transcripts.summaryError,
+      );
+  } catch (error) {
+    console.error("[rise-cron] gravações do 1:1", error);
+  }
   // A retenção roda mesmo quando o WhatsApp está desligado.
   let trashCleanup = null;
   try {
