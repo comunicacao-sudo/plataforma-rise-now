@@ -2723,6 +2723,49 @@ html[data-theme="light"] .login-panel .form-error {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.55rem;
 }
+/* Validade das regras 1:1 (party 22/12): selo "vencida" / "vence em N dias". */
+.booking-offering__days span.is-vencida {
+  border-color: color-mix(in srgb, #d96b6b 60%, var(--platform-line));
+}
+.booking-offering__days span.is-vencendo {
+  border-color: color-mix(in srgb, var(--gold) 70%, var(--platform-line));
+}
+.booking-validity {
+  margin-left: 0.25rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-style: normal;
+  font-weight: 600;
+}
+.booking-validity.is-vencida {
+  color: #f3a7a7;
+  background: color-mix(in srgb, #d96b6b 22%, transparent);
+}
+.booking-validity.is-vencendo {
+  color: var(--gold);
+  background: color-mix(in srgb, var(--gold) 18%, transparent);
+}
+.booking-blocks {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+.booking-blocks h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+.booking-blocks__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--platform-line);
+  border-radius: 10px;
+  color: var(--platform-text);
+  font-size: 0.875rem;
+}
 .booking-offering__delete {
   display: inline-flex;
   align-items: center;

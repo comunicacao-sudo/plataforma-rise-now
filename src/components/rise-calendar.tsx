@@ -5,10 +5,13 @@ import { useServerFn } from "@tanstack/react-start";
 import { confirmProtectedOperation } from "@/lib/protected-dialog";
 import {
   CalendarCheck2,
+  CalendarPlus,
+  CalendarX2,
   ChevronLeft,
   ChevronRight,
   Clock3,
   Pause,
+  Pencil,
   Play,
   Plus,
   Trash2,
@@ -22,17 +25,24 @@ import type { RiseDirectory } from "@/lib/admin.functions";
 import {
   bookOneToOne,
   cancelOneToOne,
+  addBookingBlock,
   createBookingOffering,
+  extendBookingValidity,
   getAvailableBookingSlots,
   getCalendarOverview,
   listBookableMentees,
+  listBookingBlocks,
   listBookingOfferings,
   listMyBookings,
+  removeBookingBlock,
+  saveBookingAvailability,
+  type BookingEmptyReason,
   type BookingOffering,
   type CalendarEvent,
   updateBookingOffering,
 } from "@/lib/google.functions";
 import { userErrorMessage } from "@/lib/user-error";
+import { emptyReasonText, extendedUntil, ruleValidity } from "@/lib/booking-validity";
 
 type CalendarMode = "month" | "week" | "day";
 
@@ -216,36 +226,66 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
+function initialOfferingForm(offering: BookingOffering | null, today: string) {
+  if (!offering)
+    return {
+      journeyStepKey: "",
+      title: "Encontro individual 1:1",
+      description: "",
+      mentorId: "",
+      durationMinutes: 60,
+      bufferMinutes: 15,
+      bookingNoticeHours: 24,
+      cancellationNoticeHours: 24,
+      weekdays: [1] as number[],
+      startTime: "09:00",
+      endTime: "12:00",
+      validFrom: today,
+      validUntil: "",
+      cohortIds: [] as string[],
+    };
+  const rules = offering.rules;
+  const ends = rules.map((rule) => rule.validUntil);
+  return {
+    journeyStepKey: offering.journeyStepKey ?? "",
+    title: offering.title,
+    description: offering.description ?? "",
+    mentorId: offering.mentorId,
+    durationMinutes: offering.durationMinutes,
+    bufferMinutes: offering.bufferMinutes,
+    bookingNoticeHours: offering.bookingNoticeHours ?? 24,
+    cancellationNoticeHours: offering.cancellationNoticeHours,
+    weekdays: [...new Set(rules.map((rule) => rule.weekday))].sort(),
+    startTime: rules[0]?.startTime.slice(0, 5) ?? "09:00",
+    endTime: rules[0]?.endTime.slice(0, 5) ?? "12:00",
+    validFrom: rules.map((rule) => rule.validFrom).sort()[0] ?? today,
+    validUntil: ends.some((end) => !end) ? "" : ((ends as string[]).sort().at(-1) ?? ""),
+    cohortIds: offering.cohortIds,
+  };
+}
+
 function OfferingModal({
   directory,
+  offering = null,
   onClose,
 }: {
   directory: RiseDirectory | undefined;
+  /** Quando vem preenchido, o formulário edita essa disponibilidade. */
+  offering?: BookingOffering | null;
   onClose: (saved: boolean) => void;
 }) {
-  const save = useServerFn(createBookingOffering);
+  const create = useServerFn(createBookingOffering);
+  const update = useServerFn(saveBookingAvailability);
+  const editing = !!offering;
+  const mixedTimes =
+    editing && new Set(offering.rules.map((rule) => `${rule.startTime}-${rule.endTime}`)).size > 1;
   const loadJourney = useServerFn(getMentorContentOverview);
   const stages = useQuery({
     queryKey: ["stage-contents", "overview"],
     queryFn: () => loadJourney(),
   });
   const today = dayKey(new Date());
-  const [form, setForm] = useState({
-    journeyStepKey: "",
-    title: "Encontro individual 1:1",
-    description: "",
-    mentorId: "",
-    durationMinutes: 60,
-    bufferMinutes: 15,
-    bookingNoticeHours: 24,
-    cancellationNoticeHours: 24,
-    weekdays: [1] as number[],
-    startTime: "09:00",
-    endTime: "12:00",
-    validFrom: today,
-    validUntil: "",
-    cohortIds: [] as string[],
-  });
+  const [form, setForm] = useState(() => initialOfferingForm(offering, today));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) =>
@@ -257,12 +297,15 @@ function OfferingModal({
       return setMessage("Informe nome, mentora e pelo menos um dia.");
     if (form.endTime <= form.startTime)
       return setMessage("O término precisa ser depois do início.");
+    if (form.validUntil && form.validUntil < form.validFrom)
+      return setMessage("A validade precisa terminar depois do início.");
     setBusy(true);
     setMessage("");
     try {
-      await save({
+      await (editing ? update : create)({
         data: {
           ...form,
+          id: offering?.id,
           rules: form.weekdays.map((weekday) => ({
             weekday,
             startTime: form.startTime,
@@ -290,7 +333,7 @@ function OfferingModal({
         className="content-modal ops-modal"
         role="dialog"
         aria-modal="true"
-        aria-label="Disponibilizar encontro individual"
+        aria-label={editing ? "Editar disponibilidade" : "Disponibilizar encontro individual"}
       >
         <button
           className="modal-close"
@@ -302,10 +345,16 @@ function OfferingModal({
         </button>
         <form className="content-modal__body ops-form" onSubmit={(event) => void submit(event)}>
           <span className="eyebrow eyebrow--gold">Agenda 1:1</span>
-          <h2>Disponibilizar encontro</h2>
+          <h2>{editing ? "Editar disponibilidade" : "Disponibilizar encontro"}</h2>
           <p className="ops-muted">
             Quem participa verá o nome do encontro e escolherá somente um horário livre.
           </p>
+          {mixedTimes ? (
+            <p className="form-message">
+              Hoje os dias têm horários diferentes. Ao salvar, todos os dias marcados passam a usar
+              o horário abaixo.
+            </p>
+          ) : null}
           <Field label="Etapa da jornada (opcional)">
             <select
               value={form.journeyStepKey}
@@ -334,7 +383,11 @@ function OfferingModal({
             <input value={form.title} onChange={(event) => set("title", event.target.value)} />
           </Field>
           <Field label="Mentora responsável">
-            <select value={form.mentorId} onChange={(event) => set("mentorId", event.target.value)}>
+            <select
+              value={form.mentorId}
+              disabled={editing}
+              onChange={(event) => set("mentorId", event.target.value)}
+            >
               <option value="">Escolher…</option>
               {directory?.staff.map((mentor) => (
                 <option value={mentor.id} key={mentor.id}>
@@ -468,7 +521,7 @@ function OfferingModal({
           <div className="content-modal__actions">
             <button className="button button--primary" disabled={busy} type="submit">
               <CalendarCheck2 size={17} />
-              {busy ? "Salvando…" : "Disponibilizar horários"}
+              {busy ? "Salvando…" : editing ? "Salvar alterações" : "Disponibilizar horários"}
             </button>
           </div>
         </form>
@@ -483,9 +536,13 @@ export function StaffBookingOfferings({ directory }: { directory: RiseDirectory 
   const update = useServerFn(updateBookingOffering);
   const query = useQuery({ queryKey: ["booking-offerings"], queryFn: () => load() });
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<BookingOffering | null>(null);
+  const [extending, setExtending] = useState<BookingOffering | null>(null);
+  const [blocking, setBlocking] = useState<BookingOffering | null>(null);
   const [busyId, setBusyId] = useState("");
   const [message, setMessage] = useState("");
   const [bookingFor, setBookingFor] = useState<BookingOffering | null>(null);
+  const today = dayKey(new Date());
   async function toggle(item: BookingOffering) {
     setBusyId(item.id);
     setMessage("");
@@ -556,12 +613,19 @@ export function StaffBookingOfferings({ directory }: { directory: RiseDirectory 
               </span>
             </div>
             <div className="booking-offering__days">
-              {item.rules.map((rule) => (
-                <span key={rule.id}>
-                  {fullDayNames[rule.weekday]} · {rule.startTime.slice(0, 5)} às{" "}
-                  {rule.endTime.slice(0, 5)}
-                </span>
-              ))}
+              {item.rules.map((rule) => {
+                const validity = ruleValidity(rule.validUntil, today);
+                return (
+                  <span key={rule.id} className={`is-${validity.status}`}>
+                    {fullDayNames[rule.weekday]} · {rule.startTime.slice(0, 5)} às{" "}
+                    {rule.endTime.slice(0, 5)}
+                    {validity.label ? ` · ${validity.label}` : ""}
+                    {validity.badge ? (
+                      <em className={`booking-validity is-${validity.status}`}>{validity.badge}</em>
+                    ) : null}
+                  </span>
+                );
+              })}
             </div>
             <div className="booking-offering__actions">
               {item.status === "active" ? (
@@ -589,6 +653,30 @@ export function StaffBookingOfferings({ directory }: { directory: RiseDirectory 
                     <Play size={15} /> Reativar
                   </>
                 )}
+              </button>
+              <button
+                className="button button--glass"
+                type="button"
+                disabled={busyId === item.id}
+                onClick={() => setEditing(item)}
+              >
+                <Pencil size={15} /> Editar
+              </button>
+              <button
+                className="button button--glass"
+                type="button"
+                disabled={busyId === item.id}
+                onClick={() => setExtending(item)}
+              >
+                <CalendarPlus size={15} /> Estender validade
+              </button>
+              <button
+                className="button button--glass"
+                type="button"
+                disabled={busyId === item.id}
+                onClick={() => setBlocking(item)}
+              >
+                <CalendarX2 size={15} /> Bloquear datas
               </button>
               <button
                 className="button booking-offering__delete"
@@ -627,16 +715,288 @@ export function StaffBookingOfferings({ directory }: { directory: RiseDirectory 
           }
         />
       ) : null}
-      {open ? (
+      {open || editing ? (
         <OfferingModal
           directory={directory}
+          offering={editing}
           onClose={(saved) => {
+            const id = editing?.id;
             setOpen(false);
-            if (saved) void qc.invalidateQueries({ queryKey: ["booking-offerings"] });
+            setEditing(null);
+            if (saved) {
+              void qc.invalidateQueries({ queryKey: ["booking-offerings"] });
+              if (id) void qc.invalidateQueries({ queryKey: ["booking-slots", id] });
+              setMessage(id ? "Disponibilidade atualizada." : "Disponibilidade criada.");
+            }
+          }}
+        />
+      ) : null}
+      {extending ? (
+        <ExtendValidityModal
+          offering={extending}
+          onClose={(savedUntil) => {
+            const id = extending.id;
+            setExtending(null);
+            if (savedUntil) {
+              void qc.invalidateQueries({ queryKey: ["booking-offerings"] });
+              void qc.invalidateQueries({ queryKey: ["booking-slots", id] });
+              const [y, m, d] = savedUntil.split("-");
+              setMessage(`Validade estendida até ${d}/${m}/${y}.`);
+            }
+          }}
+        />
+      ) : null}
+      {blocking ? (
+        <BookingBlocksModal
+          offering={blocking}
+          onClose={() => {
+            void qc.invalidateQueries({ queryKey: ["booking-slots", blocking.id] });
+            setBlocking(null);
           }}
         />
       ) : null}
     </section>
+  );
+}
+
+/** Estender a validade de todos os horários de uma disponibilidade (como no Clube). */
+function ExtendValidityModal({
+  offering,
+  onClose,
+}: {
+  offering: BookingOffering;
+  onClose: (savedUntil: string | null) => void;
+}) {
+  const extend = useServerFn(extendBookingValidity);
+  const today = dayKey(new Date());
+  const [until, setUntil] = useState(() => extendedUntil(offering.rules, 30, today));
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!until || until < today) return setMessage("Escolha uma data a partir de hoje.");
+    setBusy(true);
+    setMessage("");
+    try {
+      await extend({ data: { id: offering.id, validUntil: until } });
+      onClose(until);
+    } catch (error) {
+      setMessage(userErrorMessage(error, "Não foi possível estender a validade."));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div
+      className="modal-backdrop"
+      role="presentation"
+      onMouseDown={(event) => event.target === event.currentTarget && onClose(null)}
+    >
+      <section
+        className="content-modal ops-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Estender validade"
+      >
+        <button
+          className="modal-close"
+          type="button"
+          onClick={() => onClose(null)}
+          aria-label="Fechar"
+        >
+          <X size={21} />
+        </button>
+        <form className="content-modal__body ops-form" onSubmit={(event) => void submit(event)}>
+          <span className="eyebrow eyebrow--gold">Agenda 1:1</span>
+          <h2>Estender validade</h2>
+          <p className="ops-muted">
+            “{offering.title}” continua com os mesmos dias e horários, agora valendo até a data
+            escolhida.
+          </p>
+          <div className="ops-pills">
+            {[30, 60, 90].map((days) => {
+              const value = extendedUntil(offering.rules, days, today);
+              return (
+                <button
+                  type="button"
+                  key={days}
+                  className={until === value ? "is-active" : ""}
+                  onClick={() => setUntil(value)}
+                >
+                  +{days} dias
+                </button>
+              );
+            })}
+          </div>
+          <Field label="Valer até">
+            <input
+              type="date"
+              min={today}
+              value={until}
+              onChange={(event) => setUntil(event.target.value)}
+            />
+          </Field>
+          {message ? <p className="form-message">{message}</p> : null}
+          <div className="content-modal__actions">
+            <button className="button button--primary" disabled={busy} type="submit">
+              <CalendarPlus size={17} />
+              {busy ? "Salvando…" : "Estender"}
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  );
+}
+
+/** Datas em que a mentora não atende (férias, feriado, viagem): nenhum horário é oferecido. */
+function BookingBlocksModal({
+  offering,
+  onClose,
+}: {
+  offering: BookingOffering;
+  onClose: () => void;
+}) {
+  const qc = useQueryClient();
+  const list = useServerFn(listBookingBlocks);
+  const add = useServerFn(addBookingBlock);
+  const remove = useServerFn(removeBookingBlock);
+  const today = dayKey(new Date());
+  const blocks = useQuery({
+    queryKey: ["booking-blocks", offering.id],
+    queryFn: () => list({ data: { offeringId: offering.id } }),
+  });
+  const [form, setForm] = useState({ from: today, to: today, reason: "" });
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const brDate = (iso: string) =>
+    new Date(iso).toLocaleDateString("pt-BR", {
+      day: "2-digit",
+      month: "2-digit",
+      timeZone: "America/Sao_Paulo",
+    });
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!form.from || !form.to || form.to < form.from)
+      return setMessage("A data final precisa ser igual ou depois da inicial.");
+    setBusy(true);
+    setMessage("");
+    try {
+      // Dia inteiro no horário de Brasília: da 00h do primeiro dia até a 00h do dia seguinte ao último.
+      const end = new Date(Date.parse(`${form.to}T00:00:00-03:00`) + 86400000);
+      await add({
+        data: {
+          offeringId: offering.id,
+          startsAt: new Date(`${form.from}T00:00:00-03:00`).toISOString(),
+          endsAt: end.toISOString(),
+          reason: form.reason.trim() || undefined,
+        },
+      });
+      setForm({ from: today, to: today, reason: "" });
+      await qc.invalidateQueries({ queryKey: ["booking-blocks", offering.id] });
+    } catch (error) {
+      setMessage(userErrorMessage(error, "Não foi possível bloquear as datas."));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function unblock(id: string) {
+    setBusy(true);
+    setMessage("");
+    try {
+      await remove({ data: { id } });
+      await qc.invalidateQueries({ queryKey: ["booking-blocks", offering.id] });
+    } catch (error) {
+      setMessage(userErrorMessage(error, "Não foi possível liberar as datas."));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div
+      className="modal-backdrop"
+      role="presentation"
+      onMouseDown={(event) => event.target === event.currentTarget && onClose()}
+    >
+      <section
+        className="content-modal ops-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Bloquear datas"
+      >
+        <button className="modal-close" type="button" onClick={onClose} aria-label="Fechar">
+          <X size={21} />
+        </button>
+        <form className="content-modal__body ops-form" onSubmit={(event) => void submit(event)}>
+          <span className="eyebrow eyebrow--gold">Agenda 1:1</span>
+          <h2>Bloquear datas</h2>
+          <p className="ops-muted">
+            Nos dias bloqueados, “{offering.title}” não oferece nenhum horário.
+          </p>
+          <div className="ops-grid2">
+            <Field label="De">
+              <input
+                type="date"
+                min={today}
+                value={form.from}
+                onChange={(event) => setForm((old) => ({ ...old, from: event.target.value }))}
+              />
+            </Field>
+            <Field label="Até">
+              <input
+                type="date"
+                min={form.from || today}
+                value={form.to}
+                onChange={(event) => setForm((old) => ({ ...old, to: event.target.value }))}
+              />
+            </Field>
+          </div>
+          <Field label="Motivo (opcional)">
+            <input
+              value={form.reason}
+              maxLength={200}
+              placeholder="Ex.: férias, feriado, viagem"
+              onChange={(event) => setForm((old) => ({ ...old, reason: event.target.value }))}
+            />
+          </Field>
+          {message ? <p className="form-message">{message}</p> : null}
+          <div className="content-modal__actions">
+            <button className="button button--primary" disabled={busy} type="submit">
+              <CalendarX2 size={17} />
+              {busy ? "Salvando…" : "Bloquear"}
+            </button>
+          </div>
+          <div className="booking-blocks">
+            <h3>Datas bloqueadas</h3>
+            {blocks.isLoading ? <p className="ops-muted">Carregando…</p> : null}
+            {!blocks.isLoading && !blocks.data?.blocks.length ? (
+              <p className="ops-muted">Nenhuma data bloqueada daqui para frente.</p>
+            ) : null}
+            {(blocks.data?.blocks ?? []).map((block) => {
+              const lastDay = new Date(Date.parse(block.endsAt) - 1).toISOString();
+              const first = brDate(block.startsAt);
+              const last = brDate(lastDay);
+              return (
+                <div className="booking-blocks__row" key={block.id}>
+                  <span>
+                    {first === last ? first : `${first} a ${last}`}
+                    {block.reason ? ` · ${block.reason}` : ""}
+                  </span>
+                  <button
+                    className="button button--glass"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void unblock(block.id)}
+                  >
+                    Liberar
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </form>
+      </section>
+    </div>
   );
 }
 
@@ -861,7 +1221,12 @@ function SlotPicker({
               </section>
             ))}
             {!query.isLoading && !query.error && !grouped.length ? (
-              <p className="ops-empty">Nenhum horário livre nos próximos 30 dias.</p>
+              <p className="ops-empty">
+                {emptyReasonText(query.data?.emptyReason as BookingEmptyReason | null, {
+                  staff: !!mentee,
+                  mentorGoogleAccount: query.data?.mentorGoogleAccount,
+                })}
+              </p>
             ) : null}
           </div>
           {pending ? (

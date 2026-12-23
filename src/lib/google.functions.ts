@@ -54,7 +54,9 @@ export type BookingOffering = {
   mentorName: string;
   durationMinutes: number;
   bufferMinutes: number;
+  bookingNoticeHours?: number;
   cancellationNoticeHours: number;
+  journeyStepKey?: string | null;
   status: "active" | "paused" | "archived";
   cohortIds: string[];
   rules: Array<{
@@ -80,8 +82,39 @@ export const updateBookingOffering: any = createEdgeFunction("updateBookingOffer
 export const getAvailableBookingSlots = createEdgeFunction<
   /** enrollmentId: só a equipe, para marcar o 1:1 por uma mentorada. */
   { offeringId: string; startsAt: string; endsAt: string; enrollmentId?: string },
-  { slots: Array<{ startsAt: string; endsAt: string }>; googleConnected: boolean }
+  {
+    slots: Array<{ startsAt: string; endsAt: string }>;
+    googleConnected: boolean;
+    /** Preenchido só quando não sobrou nenhum horário no período. */
+    emptyReason?: BookingEmptyReason | null;
+    /** Só para a equipe, quando o Google da mentora é o que ocupa. */
+    mentorGoogleAccount?: string | null;
+  }
 >("getAvailableBookingSlots");
+export type BookingEmptyReason =
+  "regra_vencida" | "google_ocupado" | "reservado" | "bloqueado" | "sem_regra";
+export type BookingBlock = {
+  id: string;
+  startsAt: string;
+  endsAt: string;
+  reason: string | null;
+};
+export const saveBookingAvailability: any = createEdgeFunction("saveBookingAvailability");
+export const extendBookingValidity = createEdgeFunction<
+  { id: string; validUntil: string },
+  { ok: boolean; updated: number }
+>("extendBookingValidity");
+export const listBookingBlocks = createEdgeFunction<
+  { offeringId: string },
+  { blocks: BookingBlock[] }
+>("listBookingBlocks");
+export const addBookingBlock = createEdgeFunction<
+  { offeringId: string; startsAt: string; endsAt: string; reason?: string | undefined },
+  { ok: boolean; id: string }
+>("addBookingBlock");
+export const removeBookingBlock = createEdgeFunction<{ id: string }, { ok: boolean }>(
+  "removeBookingBlock",
+);
 export const bookOneToOne: any = createEdgeFunction("bookOneToOne");
 /** Mentoradas com matrícula ativa, para a equipe marcar o 1:1 por elas. */
 export const listBookableMentees = createEdgeFunction<
