@@ -4,8 +4,17 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import {
   saveStageContentRecord,
   visibleStageQuestionnaires,
-  allStageQuestionnairesSubmitted,
 } from "../_shared/stage-questionnaires.ts";
+import {
+  QuestionnaireError,
+  activeJourneyEnrollment as coreActiveJourneyEnrollment,
+  cleanSubmission,
+  questionsOf,
+  stageScopeAllowed,
+  submitStageResponse,
+  visibleStageContents as coreVisibleStageContents,
+} from "../_shared/questionnaire-core.ts";
+import { notifyStageCompleted as sharedNotifyStageCompleted } from "../_shared/stage-completed-notice.ts";
 import { requireApprovedAccount } from "../_shared/approved-access.ts";
 import {
   createMediaTicket,
@@ -46,8 +55,6 @@ import {
 } from "./assessment.ts";
 import {
   WHATSAPP_ENGINE,
-  enqueueNotification,
-  gatewayConfig,
   gatewayConfigured,
   getGatewayQrCode,
   getGatewaySession,
@@ -56,12 +63,10 @@ import {
   startGatewaySession,
   toChatId,
   whatsappSettings,
-  type NotificationInput,
 } from "../_shared/whatsapp-gateway.ts";
 import {
   WHATSAPP_TEMPLATE_DEFINITIONS,
   WHATSAPP_TEMPLATE_KEYS,
-  renderTemplate,
   sanitizeTemplates,
   templateFor,
 } from "../_shared/whatsapp-templates.ts";
@@ -834,95 +839,8 @@ async function resetMemberPassword(c: Context, d: any) {
  * ritmo anti-bloqueio (pausa aleatória de 20 a 90 s e no máximo 30 por hora no privado).
  * Ana, 29/11: nada de rajadas saindo direto daqui.
  */
-async function queueNotifications(inputs: NotificationInput[]) {
-  if (!gatewayConfigured() || !inputs.length) return;
-  for (const input of inputs) await enqueueNotification(admin, input);
-}
-
-async function whatsappProfile(userId: string) {
-  const { data } = await admin
-    .from("profiles")
-    .select("id, full_name, display_name, phone")
-    .eq("id", userId)
-    .maybeSingle();
-  return data
-    ? {
-        id: data.id,
-        name: (data.display_name || data.full_name || "").trim().split(/\s+/)[0] || "",
-        fullName: data.display_name || data.full_name || "Uma pessoa participante",
-        phone: data.phone,
-      }
-    : null;
-}
-
-async function notifyStageCompleted(enrollmentId: string, menteeId: string, stepKey: string) {
-  try {
-    if (!gatewayConfigured()) return;
-    const settings = await whatsappSettings(admin);
-    // O parabéns à própria participante (enabled_stage_completed_mentee) foi desligado.
-    // Ana, 29/11: ruído e cara de spam. Só as mentoras recebem o aviso.
-    const toMentors = !!settings?.enabled_stage_completed_mentor;
-    if (!toMentors) return;
-
-    const [{ data: step }, mentee] = await Promise.all([
-      admin
-        .from("journey_steps")
-        .select("title")
-        .eq("stable_key", stepKey)
-        .is("archived_at", null)
-        .limit(1)
-        .maybeSingle(),
-      whatsappProfile(menteeId),
-    ]);
-    const title = step?.title ?? "Etapa da jornada";
-    const base = gatewayConfig().appBase;
-    const mentorLink = buildLink(base, { view: "gestao-jornada", step: stepKey });
-    const inputs: NotificationInput[] = [];
-
-    if (toMentors) {
-      const mentorIds = new Set<string>();
-      const [{ data: enrollment }, { data: steps }] = await Promise.all([
-        admin.from("enrollments").select("mentor_id").eq("id", enrollmentId).maybeSingle(),
-        admin
-          .from("journey_steps")
-          .select("version:journey_versions!inner(pillar:journey_pillars!inner(mentor_id))")
-          .eq("stable_key", stepKey)
-          .limit(20),
-      ]);
-      if (enrollment?.mentor_id) mentorIds.add(enrollment.mentor_id);
-      for (const row of steps ?? [])
-        if (row.version?.pillar?.mentor_id) mentorIds.add(row.version.pillar.mentor_id);
-      for (const mentorId of mentorIds) {
-        const mentor = await whatsappProfile(mentorId);
-        if (!mentor) continue;
-        inputs.push({
-          eventType: "stage_completed_mentor",
-          recipientId: mentor.id,
-          recipientRole: "mentor",
-          phone: mentor.phone,
-          referenceType: "journey_step",
-          referenceId: stepKey,
-          idempotencyKey: `stage_completed_mentor:${enrollmentId}:${stepKey}:${mentor.id}`,
-          targetUrl: mentorLink,
-          message: renderTemplate("stage_completed_mentor", settings?.message_templates, {
-            nome: mentor.name,
-            participante: mentee?.fullName ?? "Uma pessoa participante",
-            etapa: title,
-            link: mentorLink,
-          }),
-        });
-      }
-    }
-    await queueNotifications(inputs);
-  } catch (error) {
-    console.error("[WhatsApp] Stage completion notification failed", error);
-  }
-}
-
-function buildLink(base: string, params: Record<string, string>) {
-  const target = new URL("/", base);
-  for (const [key, value] of Object.entries(params)) target.searchParams.set(key, value);
-  return target.toString();
+function notifyStageCompleted(enrollmentId: string, menteeId: string, stepKey: string) {
+  return sharedNotifyStageCompleted(admin, enrollmentId, menteeId, stepKey);
 }
 
 async function linkedJourneyDates(c: Context, keys: string[]) {
@@ -1916,16 +1834,6 @@ async function requireContent(c: Context, stepKey: string, contentId?: string) {
   return { library, item };
 }
 
-function stageScopeAllowed(row: any, enrollment: any, userId: string) {
-  return (
-    row.access_scope === "general" ||
-    (row.access_scope === "cohort" &&
-      !!enrollment.cohort_id &&
-      row.cohort_id === enrollment.cohort_id) ||
-    (row.access_scope === "mentee" && row.mentee_id === userId)
-  );
-}
-
 function stageScopeRank(row: any) {
   return row.access_scope === "mentee" ? 3 : row.access_scope === "cohort" ? 2 : 1;
 }
@@ -2069,90 +1977,13 @@ function sanitizeStageQuestions(input: unknown) {
   return { questions };
 }
 
-async function activeJourneyEnrollment(userId: string) {
-  const { data, error } = await admin
-    .from("enrollments")
-    .select("id, program_id, cohort_id, mentee_id, current_month, status, created_at")
-    .eq("mentee_id", userId)
-    .neq("status", "desativada")
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (error) throw new Error(error.message);
-  return data;
+// Regras de liberação moram no núcleo compartilhado com a central do WhatsApp.
+function activeJourneyEnrollment(userId: string) {
+  return coreActiveJourneyEnrollment(admin, userId);
 }
 
-async function visibleStageContents(c: Context, contentType?: string) {
-  const enrollment = await activeJourneyEnrollment(c.userId);
-  if (!enrollment) return { enrollment: null, rows: [] as any[] };
-
-  const [{ data: pillars }, { data: assignments }] = await Promise.all([
-    admin
-      .from("journey_pillars")
-      .select("id, name, position, current_published_version_id")
-      .eq("program_id", enrollment.program_id)
-      .order("position"),
-    admin
-      .from("enrollment_journey_versions")
-      .select("pillar_id, version_id")
-      .eq("enrollment_id", enrollment.id),
-  ]);
-  const assigned = new Map((assignments ?? []).map((x: any) => [x.pillar_id, x.version_id]));
-  const versionToPillar = new Map<string, any>();
-  for (const pillar of pillars ?? []) {
-    const versionId = assigned.get(pillar.id) ?? pillar.current_published_version_id;
-    if (versionId) versionToPillar.set(versionId, pillar);
-  }
-  if (!versionToPillar.size) return { enrollment, rows: [] as any[] };
-
-  const { data: steps, error: stepError } = await admin
-    .from("journey_steps")
-    .select(
-      "version_id, stable_key, title, resource_type, month_number, release_at, position, access_scope, cohort_id, mentee_id",
-    )
-    .in("version_id", [...versionToPillar.keys()])
-    .is("archived_at", null)
-    .order("position");
-  if (stepError) throw new Error(stepError.message);
-
-  const now = Date.now();
-  const visibleSteps = (steps ?? []).filter(
-    (step: any) =>
-      step.month_number <= enrollment.current_month &&
-      (!step.release_at || Date.parse(step.release_at) <= now) &&
-      (step.access_scope === "general" ||
-        (step.access_scope === "cohort" && step.cohort_id === enrollment.cohort_id) ||
-        (step.access_scope === "mentee" && step.mentee_id === c.userId)),
-  );
-  if (!visibleSteps.length) return { enrollment, rows: [] as any[] };
-
-  const stepByKey = new Map(visibleSteps.map((step: any) => [step.stable_key, step]));
-  const pillarByStepKey = new Map(
-    visibleSteps.map((step: any) => [step.stable_key, versionToPillar.get(step.version_id)]),
-  );
-
-  let query = admin
-    .from("journey_stage_contents")
-    .select("*")
-    .is("deleted_at", null)
-    .in(
-      "step_key",
-      visibleSteps.map((step: any) => step.stable_key),
-    )
-    .eq("active", true)
-    .order("position");
-  if (contentType) query = query.eq("content_type", contentType);
-  const { data: contents, error: contentError } = await query;
-  if (contentError) throw new Error(contentError.message);
-
-  const rows = (contents ?? [])
-    .filter((row: any) => stageScopeAllowed(row, enrollment, c.userId))
-    .map((row: any) => ({
-      ...row,
-      step: stepByKey.get(row.step_key),
-      pillar: pillarByStepKey.get(row.step_key),
-    }));
-  return { enrollment, rows };
+function visibleStageContents(c: Context, contentType?: string) {
+  return coreVisibleStageContents(admin, c.userId, contentType);
 }
 
 async function contentAction(c: Context, action: string, d: any) {
@@ -2682,87 +2513,21 @@ async function contentAction(c: Context, action: string, d: any) {
     const visible = await visibleStageContents(c, "questionnaire");
     const row = visible.rows.find((item: any) => item.id === contentId);
     if (!row || !visible.enrollment) throw new Error("Questionário indisponível.");
-
-    const questionnaire =
-      row.questionnaire && typeof row.questionnaire === "object"
-        ? row.questionnaire
-        : { questions: [] };
-    const questions = Array.isArray(questionnaire.questions) ? questionnaire.questions : [];
-    const rawAnswers =
-      d.answers && typeof d.answers === "object" && !Array.isArray(d.answers) ? d.answers : {};
-    const answers: Record<string, string> = {};
-
-    for (const question of questions) {
-      const id = String(question?.id ?? "");
-      if (!id) continue;
-      const value = String((rawAnswers as any)[id] ?? "")
-        .trim()
-        .slice(0, 10000);
-      if (question?.required !== false && !value)
-        throw new Error("Responda todas as perguntas obrigatórias.");
-      if (
-        question?.type === "single_choice" &&
-        value &&
-        Array.isArray(question?.options) &&
-        !question.options.includes(value)
-      )
-        throw new Error("Uma das respostas selecionadas é inválida.");
-      answers[id] = value;
-    }
-
-    const { error } = await c.admin.from("journey_stage_questionnaire_responses").upsert(
-      {
-        content_id: contentId,
-        enrollment_id: visible.enrollment.id,
-        user_id: c.userId,
+    try {
+      const answers = cleanSubmission(questionsOf(row), d.answers);
+      return await submitStageResponse(c.admin, {
+        rows: visible.rows,
+        row,
+        enrollmentId: visible.enrollment.id,
+        userId: c.userId,
         answers,
-        submitted_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "content_id,enrollment_id" },
-    );
-    if (error) throw new Error(error.message);
-
-    // Questionários complementares nunca substituem o envio do perfil comportamental.
-    if (row.step?.resource_type === "rise_assessment")
-      return { ok: true, submitted: true, stepCompleted: false };
-    const allSubmitted = await allStageQuestionnairesSubmitted(
-      c.admin,
-      visible.rows,
-      row,
-      visible.enrollment.id,
-      c.userId,
-    );
-    if (!allSubmitted) return { ok: true, submitted: true, stepCompleted: false };
-
-    const { data: previous, error: previousError } = await c.admin
-      .from("journey_content_progress")
-      .select("completed, completed_at, current_seconds, duration_seconds")
-      .eq("enrollment_id", visible.enrollment.id)
-      .eq("step_key", row.step_key)
-      .maybeSingle();
-    if (previousError)
-      throw new Error(
-        "Suas respostas foram salvas, mas não foi possível atualizar o progresso. Tente enviar novamente.",
-      );
-    const { error: progressError } = await c.admin.from("journey_content_progress").upsert(
-      {
-        enrollment_id: visible.enrollment.id,
-        step_key: row.step_key,
-        user_id: c.userId,
-        current_seconds: previous?.current_seconds ?? 0,
-        duration_seconds: previous?.duration_seconds ?? null,
-        completed: true,
-        completed_at: previous?.completed_at ?? new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "enrollment_id,step_key" },
-    );
-    if (progressError) throw new Error(progressError.message);
-    if (await completeAutomaticStep(visible.enrollment.id, row.step_key, "final_submission"))
-      await notifyStageCompleted(visible.enrollment.id, c.userId, row.step_key);
-
-    return { ok: true, submitted: true, stepCompleted: true };
+        onStepCompleted: notifyStageCompleted,
+      });
+    } catch (error) {
+      // Mensagem estável para a participante (ex.: questionário já enviado).
+      if (error instanceof QuestionnaireError) throw new Error(error.message);
+      throw error;
+    }
   }
 
   if (action === "createJourneyUpload") {
