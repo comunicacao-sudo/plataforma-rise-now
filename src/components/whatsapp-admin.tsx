@@ -10,6 +10,7 @@ import {
   type WhatsAppAdminState,
 } from "@/lib/whatsapp.functions";
 
+import { WhatsAppAssistantTest } from "./whatsapp-assistant-test";
 import { WhatsAppAutomations } from "./whatsapp-automations";
 import { WhatsAppContacts } from "./whatsapp-contacts";
 import { WhatsAppSendWindow } from "./whatsapp-send-window";
@@ -255,6 +256,7 @@ export function WhatsAppAdmin() {
 
             <WhatsAppSendWindow value={data.sendWindow} onFeedback={setFeedback} />
             <WhatsAppContacts />
+            <WhatsAppAssistantTest />
             <WhatsAppAutomations connected={connected} onFeedback={setFeedback} />
 
             <article className="admin-card whatsapp-card">

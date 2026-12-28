@@ -379,6 +379,30 @@ async function meus(deps, mentee, now) {
 }
 
 /**
+ * Dados de agenda para a assistente (Fase A): próximos 1:1 e até 3 horários livres, pelas
+ * mesmas regras da central. Só leitura. Um erro vira `aviso` com o código, nunca derruba a resposta.
+ */
+export async function agendaFacts(deps, mentee, now = Date.now()) {
+  const facts = { reservas: [], horarios: [], oferta: null, aviso: null };
+  try {
+    facts.reservas = (await meus(deps, mentee, now)).reservas;
+  } catch (error) {
+    facts.aviso = error instanceof CentralError ? error.code : "erro_agenda";
+    return facts;
+  }
+  try {
+    const free = await horarios(deps, mentee, { dias: 7, limite: 3 }, now);
+    facts.oferta = free.oferta;
+    facts.horarios = free.horarios;
+    if (!free.horarios.length) facts.aviso = free.motivoVazio ?? "sem_horarios";
+  } catch (error) {
+    const mapped = asCentral(error);
+    facts.aviso = mapped instanceof CentralError ? mapped.code : "erro_agenda";
+  }
+  return facts;
+}
+
+/**
  * Ponto de entrada das rotas da agenda. `deps`: { admin, googleFetch, googleBusy,
  * reconcile?, audit?(action, target, actorId, payload), now? }.
  */

@@ -29,6 +29,7 @@ import {
 } from "../_shared/content-visibility.ts";
 import { reconcileGoogleCancellations } from "../_shared/google-cancellations.ts";
 import { googleCalendarClient } from "../_shared/google-calendar.ts";
+import { AssistantError, askAssistant, openAIResponder } from "../_shared/assistant-core.ts";
 import { protectedOperations } from "../_shared/protected-operations.ts";
 import { proofHash } from "../_shared/protected-resources.ts";
 import { authorizedDriveAccess, googleDriveScope, hasDriveScope } from "../_shared/google-drive.ts";
@@ -5008,6 +5009,26 @@ async function whatsappAction(c: Context, action: string, d: any) {
     if (error) throw new Error(error.message);
     return { ok: true };
   }
+  if (action === "testAssistant") {
+    // Assistente, Fase A: só a equipe testa. Nada é marcado daqui; a ação sugerida volta para a tela.
+    const apiKey = Deno.env.get("OPENAI_API_KEY");
+    const model = Deno.env.get("OPENAI_MODEL");
+    if (!apiKey || !model) throw new Error("A IA da assistente não está configurada.");
+    try {
+      return await askAssistant(
+        { ...bookingDeps(c), respond: openAIResponder({ apiKey, model }) },
+        {
+          tipo: d.tipo,
+          userId: d.userId ?? undefined,
+          sobreUserId: d.sobreUserId ?? undefined,
+          mensagens: d.mensagens,
+        },
+      );
+    } catch (error) {
+      if (error instanceof AssistantError) throw new Error(error.message);
+      throw error;
+    }
+  }
   if (action === "saveWhatsAppSettings") {
     const on = (value: unknown) => configured && value === true;
     const hours = Math.round(Number(d.meetingReminderHours));
@@ -5384,6 +5405,7 @@ const groups = {
     "saveWhatsAppWindow",
     "listWhatsAppContacts",
     "saveWhatsAppContact",
+    "testAssistant",
     "saveWhatsAppSettings",
     "saveWhatsAppTemplates",
     "startWhatsAppSession",
