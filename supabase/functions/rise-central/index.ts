@@ -1,12 +1,16 @@
 // @ts-nocheck
 /**
  * API da central do WhatsApp (hub Merlin) para a plataforma RISE.
- * POST /functions/v1/rise-central/questionarios/<rota>, com Authorization: Bearer CENTRAL_API_SECRET.
- * Contrato: docs/central/questionario-whatsapp.md. Decisão: party de 23/12 (questionário pelo WhatsApp).
+ * POST /functions/v1/rise-central/questionarios/<rota> e /agenda/<rota>, com
+ * Authorization: Bearer CENTRAL_API_SECRET.
+ * Contratos: docs/central/questionario-whatsapp.md e docs/central/agenda-whatsapp.md.
+ * Decisões: party de 23/12 (questionário) e pedido da Ana de 28/12 (1:1 marcado pela central).
  */
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.117.2";
 import { CentralError, handleCentral } from "../_shared/central-questionnaire.ts";
+import { handleAgenda } from "../_shared/central-agenda.ts";
+import { googleCalendarClient } from "../_shared/google-calendar.ts";
 import { notifyStageCompleted } from "../_shared/stage-completed-notice.ts";
 import { gatewayConfig } from "../_shared/whatsapp-gateway.ts";
 
@@ -23,6 +27,18 @@ function keyFromJson(name: string) {
 const secretKey = keyFromJson("SUPABASE_SECRET_KEYS") ?? env("SUPABASE_SERVICE_ROLE_KEY")!;
 const admin = createClient(env("SUPABASE_URL")!, secretKey, {
   auth: { persistSession: false, autoRefreshToken: false },
+});
+const { googleFetch, googleBusy } = googleCalendarClient(admin);
+const agendaDeps = () => ({
+  admin,
+  googleFetch,
+  googleBusy,
+  audit: async (action: string, target: string, actorId: string, payload: unknown) => {
+    const { error } = await admin
+      .from("audit_log")
+      .insert({ actor_id: actorId, action, target, payload });
+    if (error) console.error("[rise-central] audit", action, error.message);
+  },
 });
 
 function sameSecret(a: string, b: string) {
@@ -67,7 +83,10 @@ Deno.serve(async (request: Request) => {
 
   const parts = new URL(request.url).pathname.split("/").filter(Boolean);
   const acao = parts.at(-1) ?? "";
-  if (parts.at(-2) !== "questionarios") return fail("rota_desconhecida", "Rota desconhecida.", 404);
+  const area = parts.at(-2);
+  if (area !== "questionarios" && area !== "agenda")
+    return fail("rota_desconhecida", "Rota desconhecida.", 404);
+  const route = `${area}/${acao}`;
 
   let body: any;
   try {
@@ -77,22 +96,25 @@ Deno.serve(async (request: Request) => {
   }
 
   try {
-    const result = await handleCentral(admin, acao, body, {
-      appUrl: gatewayConfig().appBase,
-      onStepCompleted: (enrollmentId: string, menteeId: string, stepKey: string) =>
-        notifyStageCompleted(admin, enrollmentId, menteeId, stepKey),
-    });
+    const result =
+      area === "agenda"
+        ? await handleAgenda(agendaDeps(), acao, body)
+        : await handleCentral(admin, acao, body, {
+            appUrl: gatewayConfig().appBase,
+            onStepCompleted: (enrollmentId: string, menteeId: string, stepKey: string) =>
+              notifyStageCompleted(admin, enrollmentId, menteeId, stepKey),
+          });
     // Só a rota e o id da mensagem: nunca telefone nem texto da resposta.
     console.log(
-      JSON.stringify({ rise_central: acao, ok: true, mensagemId: body?.mensagemId ?? null }),
+      JSON.stringify({ rise_central: route, ok: true, mensagemId: body?.mensagemId ?? null }),
     );
     return json(result);
   } catch (error) {
     if (error instanceof CentralError) {
-      console.log(JSON.stringify({ rise_central: acao, ok: false, erro: error.code }));
+      console.log(JSON.stringify({ rise_central: route, ok: false, erro: error.code }));
       return fail(error.code, error.message, error.status, error.extra);
     }
-    console.error("[rise-central]", acao, error instanceof Error ? error.message : "erro");
+    console.error("[rise-central]", route, error instanceof Error ? error.message : "erro");
     return fail("erro_interno", "Não consegui registrar agora. Tente de novo em instantes.", 500);
   }
 });

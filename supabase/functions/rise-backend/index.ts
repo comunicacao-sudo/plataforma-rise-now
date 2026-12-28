@@ -33,7 +33,13 @@ import { protectedOperations } from "../_shared/protected-operations.ts";
 import { proofHash } from "../_shared/protected-resources.ts";
 import { authorizedDriveAccess, googleDriveScope, hasDriveScope } from "../_shared/google-drive.ts";
 import { computeBookingSlots } from "../_shared/booking-slots.ts";
-import { bookingEmptyReason } from "../_shared/booking-empty-reason.ts";
+import {
+  availableSlots as coreAvailableSlots,
+  bookSlot,
+  cancelReservation,
+  isEligibleForOffering,
+  offeringById as coreOfferingById,
+} from "../_shared/booking-core.ts";
 import { contentRequestAllowed } from "../_shared/content-access.ts";
 import { journeyProgressByEnrollment } from "../_shared/journey-progress.ts";
 import { listRise90Stale } from "../_shared/rise90-stale.ts";
@@ -3622,24 +3628,12 @@ async function bookingEnrollment(c: Context, d: any) {
 }
 
 async function offeringById(c: Context, id: string) {
-  const { data, error } = await c.admin
-    .from("booking_offerings")
-    .select(
-      "id, mentor_id, title, description, duration_minutes, buffer_minutes, booking_notice_hours, cancellation_notice_hours, timezone, audience, status, mentor:profiles!booking_offerings_mentor_id_fkey(full_name, display_name, email), cohorts:booking_offering_cohorts(cohort_id), rules:booking_availability_rules(id, weekday, start_time, end_time, valid_from, valid_until, slot_interval_minutes, active)",
-    )
-    .is("deleted_at", null)
-    .eq("id", id)
-    .maybeSingle();
-  if (error) throw new Error(error.message);
-  return data;
+  return coreOfferingById(c.admin, id);
 }
 
-function isEligibleForOffering(offering: any, enrollment: any) {
-  if (!offering || offering.status !== "active" || !enrollment) return false;
-  if (offering.audience === "all") return true;
-  return (offering.cohorts ?? []).some((row: any) => row.cohort_id === enrollment.cohort_id);
-}
+const bookingDeps = (c: Context) => ({ admin: c.admin, googleFetch, googleBusy });
 
+/** Regras do 1:1 no núcleo compartilhado com a central (booking-core.ts). */
 async function availableBookingSlots(
   c: Context,
   offering: any,
@@ -3647,73 +3641,9 @@ async function availableBookingSlots(
   startsAt: string,
   endsAt: string,
 ) {
-  if (!isEligibleForOffering(offering, enrollment))
-    throw new Error("Horário indisponível para a sua turma.");
-  const windowStart = new Date(startsAt);
-  const windowEnd = new Date(endsAt);
-  if (
-    !Number.isFinite(windowStart.getTime()) ||
-    !Number.isFinite(windowEnd.getTime()) ||
-    windowEnd <= windowStart
-  )
-    throw new Error("Período inválido.");
-  const maxEnd = new Date(windowStart.getTime() + 45 * 86400000);
-  if (windowEnd > maxEnd) throw new Error("Consulte no máximo 45 dias por vez.");
-
-  const [
-    { data: reservations, error: reservationsError },
-    { data: exceptions, error: exceptionsError },
-    mentorGoogle,
-    menteeGoogle,
-  ] = await Promise.all([
-    c.admin
-      .from("booking_reservations")
-      .select("starts_at, ends_at")
-      .in("status", ["pending", "confirmed"])
-      .or(`mentor_id.eq.${offering.mentor_id},enrollment_id.eq.${enrollment.id}`)
-      .lt("starts_at", windowEnd.toISOString())
-      .gt("ends_at", windowStart.toISOString()),
-    c.admin
-      .from("booking_availability_exceptions")
-      .select("starts_at, ends_at, is_available")
-      .eq("offering_id", offering.id)
-      .lt("starts_at", windowEnd.toISOString())
-      .gt("ends_at", windowStart.toISOString()),
-    googleBusy(offering.mentor_id, windowStart.toISOString(), windowEnd.toISOString()),
-    googleBusy(
-      enrollment.mentee_id ?? c.userId,
-      windowStart.toISOString(),
-      windowEnd.toISOString(),
-    ),
-  ]);
-
-  if (reservationsError || exceptionsError)
-    throw new Error("Não foi possível conferir os horários reservados.");
-  if (!mentorGoogle.connected)
-    throw new Error("A mentora precisa reconectar o Google Agenda antes de liberar reservas.");
-  const reservas = (reservations ?? []).map((r: any) => ({
-    startsAt: r.starts_at,
-    endsAt: r.ends_at,
-  }));
-  const bloqueios = (exceptions ?? [])
-    .filter((item: any) => !item.is_available)
-    .map((item: any) => ({ startsAt: item.starts_at, endsAt: item.ends_at }));
-  const google = [...mentorGoogle.busy, ...menteeGoogle.busy];
-  const busy = [...reservas, ...google, ...bloqueios];
-  const result = computeBookingSlots(
-    offering,
-    windowStart.toISOString(),
-    windowEnd.toISOString(),
-    busy,
-  );
-  const emptyReason = result.length
-    ? null
-    : bookingEmptyReason(offering, windowStart.toISOString(), windowEnd.toISOString(), {
-        reservas,
-        bloqueios,
-        google,
-      });
-  return { slots: result, googleConnected: menteeGoogle.connected, emptyReason };
+  return coreAvailableSlots(bookingDeps(c), offering, enrollment, startsAt, endsAt, {
+    fallbackUserId: c.userId,
+  });
 }
 
 async function googleAction(c: Context, action: string, d: any) {
@@ -4271,116 +4201,32 @@ async function googleAction(c: Context, action: string, d: any) {
   if (action === "bookOneToOne") {
     const enrollment = await bookingEnrollment(c, d);
     const offering = await offeringById(c, d.offeringId);
-    const availability = await availableBookingSlots(c, offering, enrollment, d.startsAt, d.endsAt);
-    // O Google de quem participa é opcional: quando conectado, os horários em conflito já
-    // saem da lista; sem ele, a reserva segue e o convite chega pelo e-mail.
-    const slot = availability.slots.find(
-      (item) => item.startsAt === new Date(d.startsAt).toISOString(),
-    );
-    if (!slot) throw new Error("Esse horário não está mais disponível. Escolha outro.");
-    const { data: reservation, error: reserveError } = await c.admin
-      .from("booking_reservations")
-      .insert({
-        offering_id: offering.id,
-        mentor_id: offering.mentor_id,
-        enrollment_id: enrollment.id,
-        starts_at: slot.startsAt,
-        ends_at: slot.endsAt,
-        status: "pending",
-        booked_by: c.userId,
-      })
-      .select("id")
-      .single();
-    if (reserveError) throw new Error("Esse horário acabou de ser reservado. Escolha outro.");
-    // ID determinístico permite cancelar também se a resposta do Google se perder.
-    let googleEventId: string | null = reservation.id.replaceAll("-", "");
-    try {
-      const mentee = enrollment.mentee;
-      const response = await googleFetch(
-        offering.mentor_id,
-        "/calendar/v3/calendars/primary/events?conferenceDataVersion=1&sendUpdates=all",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            id: googleEventId,
-            summary: `RISE NOW · ${offering.title}`,
-            description: offering.description ?? "Encontro individual da mentoria RISE NOW.",
-            start: { dateTime: slot.startsAt, timeZone: offering.timezone },
-            end: { dateTime: slot.endsAt, timeZone: offering.timezone },
-            attendees: [{ email: mentee?.email }].filter((item) => item.email),
-            conferenceData: {
-              createRequest: {
-                requestId: reservation.id,
-                conferenceSolutionKey: { type: "hangoutsMeet" },
-              },
-            },
-          }),
-        },
-      );
-      if (!response.ok)
-        throw new Error("O Google não conseguiu criar o encontro. Tente novamente.");
-      const event = await response.json();
-      googleEventId = event.id;
-      const { data: meetingId, error: confirmError } = await c.admin.rpc("confirm_booking", {
-        p_reservation_id: reservation.id,
-        p_google_event_id: googleEventId,
-        p_join_url: event.hangoutLink ?? null,
+    const booked = await bookSlot(bookingDeps(c), {
+      offering,
+      enrollment,
+      startsAt: d.startsAt,
+      windowStart: d.startsAt,
+      windowEnd: d.endsAt,
+      actorId: c.userId,
+    });
+    if (d.enrollmentId)
+      await audit(c, "one_to_one_booked_for_mentee", booked.reservationId, {
+        enrollmentId: enrollment.id,
+        offeringId: offering.id,
+        startsAt: booked.startsAt,
       });
-      if (confirmError) throw new Error(confirmError.message);
-      if (d.enrollmentId)
-        await audit(c, "one_to_one_booked_for_mentee", reservation.id, {
-          enrollmentId: enrollment.id,
-          offeringId: offering.id,
-          startsAt: slot.startsAt,
-        });
-      return { ok: true, meetingId };
-    } catch (error) {
-      const compensation = await c.admin.rpc("cancel_booking_atomic", {
-        p_reservation_id: reservation.id,
-        p_actor_id: c.userId,
-        p_google_event_id: googleEventId,
-        p_google_user_id: offering.mentor_id,
-      });
-      if (compensation.error)
-        console.error("booking_compensation_failed", reservation.id, compensation.error.message);
-      // A fila mantém novas tentativas se o Google estiver fora do ar.
-      await reconcileGoogleCancellations(c.admin);
-
-      throw error;
-    }
+    return { ok: true, meetingId: booked.meetingId };
   }
 
   if (action === "cancelOneToOne") {
     const staff = await isStaff(c);
-    const { data: reservation, error } = await c.admin
-      .from("booking_reservations")
-      .select(
-        "id, starts_at, status, enrollment_id, meeting_id, offering:booking_offerings(cancellation_notice_hours), enrollment:enrollments(mentee_id), meeting:meetings(google_event_id, created_by)",
-      )
-      .eq("id", d.id)
-      .maybeSingle();
-    if (error || !reservation) throw new Error("Reserva não encontrada.");
-    if (!staff && reservation.enrollment?.mentee_id !== c.userId) throw new Error("Acesso negado.");
-    if (reservation.status === "cancelled") {
-      await reconcileGoogleCancellations(c.admin);
-      return { ok: true, googleWarning: false };
-    }
-    if (
-      !staff &&
-      Date.parse(reservation.starts_at) - Date.now() <
-        Number(reservation.offering?.cancellation_notice_hours ?? 24) * 3600000
-    )
-      throw new Error("O prazo para cancelamento online encerrou. Fale com a equipe RISE.");
-    const { error: cancelError } = await c.admin.rpc("cancel_booking_atomic", {
-      p_reservation_id: reservation.id,
-      p_actor_id: c.userId,
-      p_google_event_id: reservation.meeting?.google_event_id ?? null,
-      p_google_user_id: reservation.meeting?.created_by ?? null,
+    const result = await cancelReservation(bookingDeps(c), {
+      reservationId: d.id,
+      actorId: c.userId,
+      menteeId: c.userId,
+      staff,
     });
-    if (cancelError) throw new Error(cancelError.message);
-    const googleWarning = !(await reconcileGoogleCancellations(c.admin));
-    return { ok: true, googleWarning };
+    return { ok: true, googleWarning: result.googleWarning };
   }
 
   await requireStaff(c);
