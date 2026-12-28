@@ -1,5 +1,7 @@
 # Pedido para a sessão do hub: a central marcar o 1:1 da RISE na plataforma
 
+> **Substituído por `pedido-hub-rise.md`** (questionário + agenda num pedido só, 28/12).
+
 Cole o texto abaixo numa sessão aberta no projeto do hub (`merlin-3.6.9`).
 
 ---
