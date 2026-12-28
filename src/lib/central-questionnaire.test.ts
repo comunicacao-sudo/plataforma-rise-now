@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   CentralError,
@@ -642,4 +643,11 @@ test("dois envios ao mesmo tempo: só o primeiro grava", async () => {
   ]);
   assert.deepEqual(results.sort(), ["ja_concluido:409", "ok"]);
   assert.equal(T(db, "journey_stage_questionnaire_responses").length, 1);
+});
+
+test("site: questionário enviado aparece travado, sem botão de reenviar", () => {
+  const form = readFileSync("src/components/journey-content.tsx", "utf8");
+  assert.doesNotMatch(form, /Atualizar respostas/);
+  assert.match(form, /const locked = Boolean\(query\.data\?\.submitted\)/);
+  assert.match(form, /Depois do envio, elas não podem ser alteradas/);
 });
