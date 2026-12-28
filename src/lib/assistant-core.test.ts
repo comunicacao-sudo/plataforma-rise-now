@@ -9,6 +9,7 @@ import {
   assistantInstructions,
   cleanConversation,
   enforceRules,
+  lockedSteps,
   openAIResponder,
 } from "../../supabase/functions/_shared/assistant-core.ts";
 
@@ -25,6 +26,9 @@ function fakeAdmin(tables: Record<string, Row[]>) {
         eq: (k: string, v: unknown) => (filters.push((r) => r[k] === v), q),
         gte: (k: string, v: string) => (filters.push((r) => String(r[k]) >= v), q),
         is: (k: string, v: unknown) => (filters.push((r) => (r[k] ?? null) === v), q),
+        neq: (k: string, v: unknown) => (filters.push((r) => r[k] !== v), q),
+        in: (k: string, v: unknown[]) => (filters.push((r) => v.includes(r[k])), q),
+        limit: () => q,
         order: () => q,
         maybeSingle: async () => ({ data: rows()[0] ?? null, error: null }),
         then: (ok: (v: unknown) => unknown) =>
@@ -236,4 +240,58 @@ test("a ação testAssistant é só da equipe e fica no grupo do WhatsApp", () =
   const fn = backend.slice(backend.indexOf("async function whatsappAction"));
   assert.match(fn.slice(0, 200), /await requireStaff\(c\)/);
   assert.match(fn, /action === "testAssistant"/);
+});
+
+test("etapas bloqueadas: mesma regra de Minha jornada, com 'Libera em', previsão ou nada", async () => {
+  const NOW = Date.parse("2026-12-28T12:00:00Z");
+  const step = (key: string, extra: Row) => ({
+    version_id: "v1",
+    stable_key: key,
+    title: `Etapa ${key}`,
+    month_number: 1,
+    position: Number(key.replace(/\D/g, "")),
+    release_at: null,
+    scheduled_at: null,
+    forecast_label: null,
+    access_scope: "general",
+    archived_at: null,
+    ...extra,
+  });
+  const admin = fakeAdmin({
+    enrollments: [
+      {
+        id: "e1",
+        mentee_id: "m1",
+        status: "ativa",
+        program_id: "p1",
+        cohort_id: "c1",
+        current_month: 1,
+      },
+    ],
+    journey_pillars: [{ id: "pl1", program_id: "p1", current_published_version_id: "v1" }],
+    enrollment_journey_versions: [],
+    journey_steps: [
+      step("s1", {}),
+      step("s2", { release_at: "2027-01-05T12:00:00Z" }),
+      step("s3", { month_number: 2, forecast_label: "Previsto para fevereiro" }),
+      step("s4", { month_number: 3 }),
+      step("s5", { month_number: 2, access_scope: "cohort", cohort_id: "outra" }),
+      step("s6", { month_number: 2, scheduled_at: "2027-02-10T13:00:00Z" }),
+    ],
+  });
+  const locked = await lockedSteps(admin, "m1", NOW);
+  assert.deepEqual(
+    locked.map((s: { etapa: string; liberaEm: string | null; previsao: string | null }) => [
+      s.etapa,
+      s.liberaEm,
+      s.previsao,
+    ]),
+    [
+      ["Etapa s2", "05/01", null],
+      ["Etapa s3", null, "Previsto para fevereiro"],
+      ["Etapa s6", "10/02", null],
+      ["Etapa s4", null, null],
+    ],
+  );
+  assert.deepEqual(await lockedSteps(fakeAdmin({}), "m1", NOW), []);
 });
