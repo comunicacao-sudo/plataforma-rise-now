@@ -28,3 +28,7 @@ verify_jwt = false
 
 [functions.waha-webhook]
 verify_jwt = false
+
+# Central do WhatsApp (hub): autentica com Bearer CENTRAL_API_SECRET, não com JWT.
+[functions.rise-central]
+verify_jwt = false

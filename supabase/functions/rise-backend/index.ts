@@ -4,8 +4,17 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import {
   saveStageContentRecord,
   visibleStageQuestionnaires,
-  allStageQuestionnairesSubmitted,
 } from "../_shared/stage-questionnaires.ts";
+import {
+  QuestionnaireError,
+  activeJourneyEnrollment as coreActiveJourneyEnrollment,
+  cleanSubmission,
+  questionsOf,
+  stageScopeAllowed,
+  submitStageResponse,
+  visibleStageContents as coreVisibleStageContents,
+} from "../_shared/questionnaire-core.ts";
+import { notifyStageCompleted as sharedNotifyStageCompleted } from "../_shared/stage-completed-notice.ts";
 import { requireApprovedAccount } from "../_shared/approved-access.ts";
 import {
   createMediaTicket,
@@ -24,7 +33,13 @@ import { protectedOperations } from "../_shared/protected-operations.ts";
 import { proofHash } from "../_shared/protected-resources.ts";
 import { authorizedDriveAccess, googleDriveScope, hasDriveScope } from "../_shared/google-drive.ts";
 import { computeBookingSlots } from "../_shared/booking-slots.ts";
-import { bookingEmptyReason } from "../_shared/booking-empty-reason.ts";
+import {
+  availableSlots as coreAvailableSlots,
+  bookSlot,
+  cancelReservation,
+  isEligibleForOffering,
+  offeringById as coreOfferingById,
+} from "../_shared/booking-core.ts";
 import { contentRequestAllowed } from "../_shared/content-access.ts";
 import { journeyProgressByEnrollment } from "../_shared/journey-progress.ts";
 import { listRise90Stale } from "../_shared/rise90-stale.ts";
@@ -46,8 +61,6 @@ import {
 } from "./assessment.ts";
 import {
   WHATSAPP_ENGINE,
-  enqueueNotification,
-  gatewayConfig,
   gatewayConfigured,
   getGatewayQrCode,
   getGatewaySession,
@@ -56,12 +69,10 @@ import {
   startGatewaySession,
   toChatId,
   whatsappSettings,
-  type NotificationInput,
 } from "../_shared/whatsapp-gateway.ts";
 import {
   WHATSAPP_TEMPLATE_DEFINITIONS,
   WHATSAPP_TEMPLATE_KEYS,
-  renderTemplate,
   sanitizeTemplates,
   templateFor,
 } from "../_shared/whatsapp-templates.ts";
@@ -834,95 +845,8 @@ async function resetMemberPassword(c: Context, d: any) {
  * ritmo anti-bloqueio (pausa aleatória de 20 a 90 s e no máximo 30 por hora no privado).
  * Ana, 29/11: nada de rajadas saindo direto daqui.
  */
-async function queueNotifications(inputs: NotificationInput[]) {
-  if (!gatewayConfigured() || !inputs.length) return;
-  for (const input of inputs) await enqueueNotification(admin, input);
-}
-
-async function whatsappProfile(userId: string) {
-  const { data } = await admin
-    .from("profiles")
-    .select("id, full_name, display_name, phone")
-    .eq("id", userId)
-    .maybeSingle();
-  return data
-    ? {
-        id: data.id,
-        name: (data.display_name || data.full_name || "").trim().split(/\s+/)[0] || "",
-        fullName: data.display_name || data.full_name || "Uma pessoa participante",
-        phone: data.phone,
-      }
-    : null;
-}
-
-async function notifyStageCompleted(enrollmentId: string, menteeId: string, stepKey: string) {
-  try {
-    if (!gatewayConfigured()) return;
-    const settings = await whatsappSettings(admin);
-    // O parabéns à própria participante (enabled_stage_completed_mentee) foi desligado.
-    // Ana, 29/11: ruído e cara de spam. Só as mentoras recebem o aviso.
-    const toMentors = !!settings?.enabled_stage_completed_mentor;
-    if (!toMentors) return;
-
-    const [{ data: step }, mentee] = await Promise.all([
-      admin
-        .from("journey_steps")
-        .select("title")
-        .eq("stable_key", stepKey)
-        .is("archived_at", null)
-        .limit(1)
-        .maybeSingle(),
-      whatsappProfile(menteeId),
-    ]);
-    const title = step?.title ?? "Etapa da jornada";
-    const base = gatewayConfig().appBase;
-    const mentorLink = buildLink(base, { view: "gestao-jornada", step: stepKey });
-    const inputs: NotificationInput[] = [];
-
-    if (toMentors) {
-      const mentorIds = new Set<string>();
-      const [{ data: enrollment }, { data: steps }] = await Promise.all([
-        admin.from("enrollments").select("mentor_id").eq("id", enrollmentId).maybeSingle(),
-        admin
-          .from("journey_steps")
-          .select("version:journey_versions!inner(pillar:journey_pillars!inner(mentor_id))")
-          .eq("stable_key", stepKey)
-          .limit(20),
-      ]);
-      if (enrollment?.mentor_id) mentorIds.add(enrollment.mentor_id);
-      for (const row of steps ?? [])
-        if (row.version?.pillar?.mentor_id) mentorIds.add(row.version.pillar.mentor_id);
-      for (const mentorId of mentorIds) {
-        const mentor = await whatsappProfile(mentorId);
-        if (!mentor) continue;
-        inputs.push({
-          eventType: "stage_completed_mentor",
-          recipientId: mentor.id,
-          recipientRole: "mentor",
-          phone: mentor.phone,
-          referenceType: "journey_step",
-          referenceId: stepKey,
-          idempotencyKey: `stage_completed_mentor:${enrollmentId}:${stepKey}:${mentor.id}`,
-          targetUrl: mentorLink,
-          message: renderTemplate("stage_completed_mentor", settings?.message_templates, {
-            nome: mentor.name,
-            participante: mentee?.fullName ?? "Uma pessoa participante",
-            etapa: title,
-            link: mentorLink,
-          }),
-        });
-      }
-    }
-    await queueNotifications(inputs);
-  } catch (error) {
-    console.error("[WhatsApp] Stage completion notification failed", error);
-  }
-}
-
-function buildLink(base: string, params: Record<string, string>) {
-  const target = new URL("/", base);
-  for (const [key, value] of Object.entries(params)) target.searchParams.set(key, value);
-  return target.toString();
+function notifyStageCompleted(enrollmentId: string, menteeId: string, stepKey: string) {
+  return sharedNotifyStageCompleted(admin, enrollmentId, menteeId, stepKey);
 }
 
 async function linkedJourneyDates(c: Context, keys: string[]) {
@@ -1916,16 +1840,6 @@ async function requireContent(c: Context, stepKey: string, contentId?: string) {
   return { library, item };
 }
 
-function stageScopeAllowed(row: any, enrollment: any, userId: string) {
-  return (
-    row.access_scope === "general" ||
-    (row.access_scope === "cohort" &&
-      !!enrollment.cohort_id &&
-      row.cohort_id === enrollment.cohort_id) ||
-    (row.access_scope === "mentee" && row.mentee_id === userId)
-  );
-}
-
 function stageScopeRank(row: any) {
   return row.access_scope === "mentee" ? 3 : row.access_scope === "cohort" ? 2 : 1;
 }
@@ -2069,90 +1983,13 @@ function sanitizeStageQuestions(input: unknown) {
   return { questions };
 }
 
-async function activeJourneyEnrollment(userId: string) {
-  const { data, error } = await admin
-    .from("enrollments")
-    .select("id, program_id, cohort_id, mentee_id, current_month, status, created_at")
-    .eq("mentee_id", userId)
-    .neq("status", "desativada")
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (error) throw new Error(error.message);
-  return data;
+// Regras de liberação moram no núcleo compartilhado com a central do WhatsApp.
+function activeJourneyEnrollment(userId: string) {
+  return coreActiveJourneyEnrollment(admin, userId);
 }
 
-async function visibleStageContents(c: Context, contentType?: string) {
-  const enrollment = await activeJourneyEnrollment(c.userId);
-  if (!enrollment) return { enrollment: null, rows: [] as any[] };
-
-  const [{ data: pillars }, { data: assignments }] = await Promise.all([
-    admin
-      .from("journey_pillars")
-      .select("id, name, position, current_published_version_id")
-      .eq("program_id", enrollment.program_id)
-      .order("position"),
-    admin
-      .from("enrollment_journey_versions")
-      .select("pillar_id, version_id")
-      .eq("enrollment_id", enrollment.id),
-  ]);
-  const assigned = new Map((assignments ?? []).map((x: any) => [x.pillar_id, x.version_id]));
-  const versionToPillar = new Map<string, any>();
-  for (const pillar of pillars ?? []) {
-    const versionId = assigned.get(pillar.id) ?? pillar.current_published_version_id;
-    if (versionId) versionToPillar.set(versionId, pillar);
-  }
-  if (!versionToPillar.size) return { enrollment, rows: [] as any[] };
-
-  const { data: steps, error: stepError } = await admin
-    .from("journey_steps")
-    .select(
-      "version_id, stable_key, title, resource_type, month_number, release_at, position, access_scope, cohort_id, mentee_id",
-    )
-    .in("version_id", [...versionToPillar.keys()])
-    .is("archived_at", null)
-    .order("position");
-  if (stepError) throw new Error(stepError.message);
-
-  const now = Date.now();
-  const visibleSteps = (steps ?? []).filter(
-    (step: any) =>
-      step.month_number <= enrollment.current_month &&
-      (!step.release_at || Date.parse(step.release_at) <= now) &&
-      (step.access_scope === "general" ||
-        (step.access_scope === "cohort" && step.cohort_id === enrollment.cohort_id) ||
-        (step.access_scope === "mentee" && step.mentee_id === c.userId)),
-  );
-  if (!visibleSteps.length) return { enrollment, rows: [] as any[] };
-
-  const stepByKey = new Map(visibleSteps.map((step: any) => [step.stable_key, step]));
-  const pillarByStepKey = new Map(
-    visibleSteps.map((step: any) => [step.stable_key, versionToPillar.get(step.version_id)]),
-  );
-
-  let query = admin
-    .from("journey_stage_contents")
-    .select("*")
-    .is("deleted_at", null)
-    .in(
-      "step_key",
-      visibleSteps.map((step: any) => step.stable_key),
-    )
-    .eq("active", true)
-    .order("position");
-  if (contentType) query = query.eq("content_type", contentType);
-  const { data: contents, error: contentError } = await query;
-  if (contentError) throw new Error(contentError.message);
-
-  const rows = (contents ?? [])
-    .filter((row: any) => stageScopeAllowed(row, enrollment, c.userId))
-    .map((row: any) => ({
-      ...row,
-      step: stepByKey.get(row.step_key),
-      pillar: pillarByStepKey.get(row.step_key),
-    }));
-  return { enrollment, rows };
+function visibleStageContents(c: Context, contentType?: string) {
+  return coreVisibleStageContents(admin, c.userId, contentType);
 }
 
 async function contentAction(c: Context, action: string, d: any) {
@@ -2682,87 +2519,21 @@ async function contentAction(c: Context, action: string, d: any) {
     const visible = await visibleStageContents(c, "questionnaire");
     const row = visible.rows.find((item: any) => item.id === contentId);
     if (!row || !visible.enrollment) throw new Error("Questionário indisponível.");
-
-    const questionnaire =
-      row.questionnaire && typeof row.questionnaire === "object"
-        ? row.questionnaire
-        : { questions: [] };
-    const questions = Array.isArray(questionnaire.questions) ? questionnaire.questions : [];
-    const rawAnswers =
-      d.answers && typeof d.answers === "object" && !Array.isArray(d.answers) ? d.answers : {};
-    const answers: Record<string, string> = {};
-
-    for (const question of questions) {
-      const id = String(question?.id ?? "");
-      if (!id) continue;
-      const value = String((rawAnswers as any)[id] ?? "")
-        .trim()
-        .slice(0, 10000);
-      if (question?.required !== false && !value)
-        throw new Error("Responda todas as perguntas obrigatórias.");
-      if (
-        question?.type === "single_choice" &&
-        value &&
-        Array.isArray(question?.options) &&
-        !question.options.includes(value)
-      )
-        throw new Error("Uma das respostas selecionadas é inválida.");
-      answers[id] = value;
-    }
-
-    const { error } = await c.admin.from("journey_stage_questionnaire_responses").upsert(
-      {
-        content_id: contentId,
-        enrollment_id: visible.enrollment.id,
-        user_id: c.userId,
+    try {
+      const answers = cleanSubmission(questionsOf(row), d.answers);
+      return await submitStageResponse(c.admin, {
+        rows: visible.rows,
+        row,
+        enrollmentId: visible.enrollment.id,
+        userId: c.userId,
         answers,
-        submitted_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "content_id,enrollment_id" },
-    );
-    if (error) throw new Error(error.message);
-
-    // Questionários complementares nunca substituem o envio do perfil comportamental.
-    if (row.step?.resource_type === "rise_assessment")
-      return { ok: true, submitted: true, stepCompleted: false };
-    const allSubmitted = await allStageQuestionnairesSubmitted(
-      c.admin,
-      visible.rows,
-      row,
-      visible.enrollment.id,
-      c.userId,
-    );
-    if (!allSubmitted) return { ok: true, submitted: true, stepCompleted: false };
-
-    const { data: previous, error: previousError } = await c.admin
-      .from("journey_content_progress")
-      .select("completed, completed_at, current_seconds, duration_seconds")
-      .eq("enrollment_id", visible.enrollment.id)
-      .eq("step_key", row.step_key)
-      .maybeSingle();
-    if (previousError)
-      throw new Error(
-        "Suas respostas foram salvas, mas não foi possível atualizar o progresso. Tente enviar novamente.",
-      );
-    const { error: progressError } = await c.admin.from("journey_content_progress").upsert(
-      {
-        enrollment_id: visible.enrollment.id,
-        step_key: row.step_key,
-        user_id: c.userId,
-        current_seconds: previous?.current_seconds ?? 0,
-        duration_seconds: previous?.duration_seconds ?? null,
-        completed: true,
-        completed_at: previous?.completed_at ?? new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "enrollment_id,step_key" },
-    );
-    if (progressError) throw new Error(progressError.message);
-    if (await completeAutomaticStep(visible.enrollment.id, row.step_key, "final_submission"))
-      await notifyStageCompleted(visible.enrollment.id, c.userId, row.step_key);
-
-    return { ok: true, submitted: true, stepCompleted: true };
+        onStepCompleted: notifyStageCompleted,
+      });
+    } catch (error) {
+      // Mensagem estável para a participante (ex.: questionário já enviado).
+      if (error instanceof QuestionnaireError) throw new Error(error.message);
+      throw error;
+    }
   }
 
   if (action === "createJourneyUpload") {
@@ -3857,24 +3628,12 @@ async function bookingEnrollment(c: Context, d: any) {
 }
 
 async function offeringById(c: Context, id: string) {
-  const { data, error } = await c.admin
-    .from("booking_offerings")
-    .select(
-      "id, mentor_id, title, description, duration_minutes, buffer_minutes, booking_notice_hours, cancellation_notice_hours, timezone, audience, status, mentor:profiles!booking_offerings_mentor_id_fkey(full_name, display_name, email), cohorts:booking_offering_cohorts(cohort_id), rules:booking_availability_rules(id, weekday, start_time, end_time, valid_from, valid_until, slot_interval_minutes, active)",
-    )
-    .is("deleted_at", null)
-    .eq("id", id)
-    .maybeSingle();
-  if (error) throw new Error(error.message);
-  return data;
+  return coreOfferingById(c.admin, id);
 }
 
-function isEligibleForOffering(offering: any, enrollment: any) {
-  if (!offering || offering.status !== "active" || !enrollment) return false;
-  if (offering.audience === "all") return true;
-  return (offering.cohorts ?? []).some((row: any) => row.cohort_id === enrollment.cohort_id);
-}
+const bookingDeps = (c: Context) => ({ admin: c.admin, googleFetch, googleBusy });
 
+/** Regras do 1:1 no núcleo compartilhado com a central (booking-core.ts). */
 async function availableBookingSlots(
   c: Context,
   offering: any,
@@ -3882,73 +3641,9 @@ async function availableBookingSlots(
   startsAt: string,
   endsAt: string,
 ) {
-  if (!isEligibleForOffering(offering, enrollment))
-    throw new Error("Horário indisponível para a sua turma.");
-  const windowStart = new Date(startsAt);
-  const windowEnd = new Date(endsAt);
-  if (
-    !Number.isFinite(windowStart.getTime()) ||
-    !Number.isFinite(windowEnd.getTime()) ||
-    windowEnd <= windowStart
-  )
-    throw new Error("Período inválido.");
-  const maxEnd = new Date(windowStart.getTime() + 45 * 86400000);
-  if (windowEnd > maxEnd) throw new Error("Consulte no máximo 45 dias por vez.");
-
-  const [
-    { data: reservations, error: reservationsError },
-    { data: exceptions, error: exceptionsError },
-    mentorGoogle,
-    menteeGoogle,
-  ] = await Promise.all([
-    c.admin
-      .from("booking_reservations")
-      .select("starts_at, ends_at")
-      .in("status", ["pending", "confirmed"])
-      .or(`mentor_id.eq.${offering.mentor_id},enrollment_id.eq.${enrollment.id}`)
-      .lt("starts_at", windowEnd.toISOString())
-      .gt("ends_at", windowStart.toISOString()),
-    c.admin
-      .from("booking_availability_exceptions")
-      .select("starts_at, ends_at, is_available")
-      .eq("offering_id", offering.id)
-      .lt("starts_at", windowEnd.toISOString())
-      .gt("ends_at", windowStart.toISOString()),
-    googleBusy(offering.mentor_id, windowStart.toISOString(), windowEnd.toISOString()),
-    googleBusy(
-      enrollment.mentee_id ?? c.userId,
-      windowStart.toISOString(),
-      windowEnd.toISOString(),
-    ),
-  ]);
-
-  if (reservationsError || exceptionsError)
-    throw new Error("Não foi possível conferir os horários reservados.");
-  if (!mentorGoogle.connected)
-    throw new Error("A mentora precisa reconectar o Google Agenda antes de liberar reservas.");
-  const reservas = (reservations ?? []).map((r: any) => ({
-    startsAt: r.starts_at,
-    endsAt: r.ends_at,
-  }));
-  const bloqueios = (exceptions ?? [])
-    .filter((item: any) => !item.is_available)
-    .map((item: any) => ({ startsAt: item.starts_at, endsAt: item.ends_at }));
-  const google = [...mentorGoogle.busy, ...menteeGoogle.busy];
-  const busy = [...reservas, ...google, ...bloqueios];
-  const result = computeBookingSlots(
-    offering,
-    windowStart.toISOString(),
-    windowEnd.toISOString(),
-    busy,
-  );
-  const emptyReason = result.length
-    ? null
-    : bookingEmptyReason(offering, windowStart.toISOString(), windowEnd.toISOString(), {
-        reservas,
-        bloqueios,
-        google,
-      });
-  return { slots: result, googleConnected: menteeGoogle.connected, emptyReason };
+  return coreAvailableSlots(bookingDeps(c), offering, enrollment, startsAt, endsAt, {
+    fallbackUserId: c.userId,
+  });
 }
 
 async function googleAction(c: Context, action: string, d: any) {
@@ -4506,116 +4201,32 @@ async function googleAction(c: Context, action: string, d: any) {
   if (action === "bookOneToOne") {
     const enrollment = await bookingEnrollment(c, d);
     const offering = await offeringById(c, d.offeringId);
-    const availability = await availableBookingSlots(c, offering, enrollment, d.startsAt, d.endsAt);
-    // O Google de quem participa é opcional: quando conectado, os horários em conflito já
-    // saem da lista; sem ele, a reserva segue e o convite chega pelo e-mail.
-    const slot = availability.slots.find(
-      (item) => item.startsAt === new Date(d.startsAt).toISOString(),
-    );
-    if (!slot) throw new Error("Esse horário não está mais disponível. Escolha outro.");
-    const { data: reservation, error: reserveError } = await c.admin
-      .from("booking_reservations")
-      .insert({
-        offering_id: offering.id,
-        mentor_id: offering.mentor_id,
-        enrollment_id: enrollment.id,
-        starts_at: slot.startsAt,
-        ends_at: slot.endsAt,
-        status: "pending",
-        booked_by: c.userId,
-      })
-      .select("id")
-      .single();
-    if (reserveError) throw new Error("Esse horário acabou de ser reservado. Escolha outro.");
-    // ID determinístico permite cancelar também se a resposta do Google se perder.
-    let googleEventId: string | null = reservation.id.replaceAll("-", "");
-    try {
-      const mentee = enrollment.mentee;
-      const response = await googleFetch(
-        offering.mentor_id,
-        "/calendar/v3/calendars/primary/events?conferenceDataVersion=1&sendUpdates=all",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            id: googleEventId,
-            summary: `RISE NOW · ${offering.title}`,
-            description: offering.description ?? "Encontro individual da mentoria RISE NOW.",
-            start: { dateTime: slot.startsAt, timeZone: offering.timezone },
-            end: { dateTime: slot.endsAt, timeZone: offering.timezone },
-            attendees: [{ email: mentee?.email }].filter((item) => item.email),
-            conferenceData: {
-              createRequest: {
-                requestId: reservation.id,
-                conferenceSolutionKey: { type: "hangoutsMeet" },
-              },
-            },
-          }),
-        },
-      );
-      if (!response.ok)
-        throw new Error("O Google não conseguiu criar o encontro. Tente novamente.");
-      const event = await response.json();
-      googleEventId = event.id;
-      const { data: meetingId, error: confirmError } = await c.admin.rpc("confirm_booking", {
-        p_reservation_id: reservation.id,
-        p_google_event_id: googleEventId,
-        p_join_url: event.hangoutLink ?? null,
+    const booked = await bookSlot(bookingDeps(c), {
+      offering,
+      enrollment,
+      startsAt: d.startsAt,
+      windowStart: d.startsAt,
+      windowEnd: d.endsAt,
+      actorId: c.userId,
+    });
+    if (d.enrollmentId)
+      await audit(c, "one_to_one_booked_for_mentee", booked.reservationId, {
+        enrollmentId: enrollment.id,
+        offeringId: offering.id,
+        startsAt: booked.startsAt,
       });
-      if (confirmError) throw new Error(confirmError.message);
-      if (d.enrollmentId)
-        await audit(c, "one_to_one_booked_for_mentee", reservation.id, {
-          enrollmentId: enrollment.id,
-          offeringId: offering.id,
-          startsAt: slot.startsAt,
-        });
-      return { ok: true, meetingId };
-    } catch (error) {
-      const compensation = await c.admin.rpc("cancel_booking_atomic", {
-        p_reservation_id: reservation.id,
-        p_actor_id: c.userId,
-        p_google_event_id: googleEventId,
-        p_google_user_id: offering.mentor_id,
-      });
-      if (compensation.error)
-        console.error("booking_compensation_failed", reservation.id, compensation.error.message);
-      // A fila mantém novas tentativas se o Google estiver fora do ar.
-      await reconcileGoogleCancellations(c.admin);
-
-      throw error;
-    }
+    return { ok: true, meetingId: booked.meetingId };
   }
 
   if (action === "cancelOneToOne") {
     const staff = await isStaff(c);
-    const { data: reservation, error } = await c.admin
-      .from("booking_reservations")
-      .select(
-        "id, starts_at, status, enrollment_id, meeting_id, offering:booking_offerings(cancellation_notice_hours), enrollment:enrollments(mentee_id), meeting:meetings(google_event_id, created_by)",
-      )
-      .eq("id", d.id)
-      .maybeSingle();
-    if (error || !reservation) throw new Error("Reserva não encontrada.");
-    if (!staff && reservation.enrollment?.mentee_id !== c.userId) throw new Error("Acesso negado.");
-    if (reservation.status === "cancelled") {
-      await reconcileGoogleCancellations(c.admin);
-      return { ok: true, googleWarning: false };
-    }
-    if (
-      !staff &&
-      Date.parse(reservation.starts_at) - Date.now() <
-        Number(reservation.offering?.cancellation_notice_hours ?? 24) * 3600000
-    )
-      throw new Error("O prazo para cancelamento online encerrou. Fale com a equipe RISE.");
-    const { error: cancelError } = await c.admin.rpc("cancel_booking_atomic", {
-      p_reservation_id: reservation.id,
-      p_actor_id: c.userId,
-      p_google_event_id: reservation.meeting?.google_event_id ?? null,
-      p_google_user_id: reservation.meeting?.created_by ?? null,
+    const result = await cancelReservation(bookingDeps(c), {
+      reservationId: d.id,
+      actorId: c.userId,
+      menteeId: c.userId,
+      staff,
     });
-    if (cancelError) throw new Error(cancelError.message);
-    const googleWarning = !(await reconcileGoogleCancellations(c.admin));
-    return { ok: true, googleWarning };
+    return { ok: true, googleWarning: result.googleWarning };
   }
 
   await requireStaff(c);

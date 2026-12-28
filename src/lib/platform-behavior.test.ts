@@ -100,7 +100,10 @@ test("agenda unifies Google events, collective meetings and named 1:1 booking", 
     backend,
     /if \(!d\?\.enrollmentId\) return activeEnrollment\(c\);\s+await requireStaff\(c\);/,
   );
-  assert.match(backend, /googleBusy\(\s*enrollment\.mentee_id \?\? c\.userId/);
+  // As regras do 1:1 ficam no núcleo compartilhado com a central (booking-core.ts).
+  const bookingCore = readFileSync("supabase/functions/_shared/booking-core.ts", "utf8");
+  assert.match(bookingCore, /googleBusy\(\s*enrollment\.mentee_id \?\? opts\.fallbackUserId/);
+  assert.match(backend, /fallbackUserId: c\.userId/);
   assert.match(backend, /"one_to_one_booked_for_mentee"/);
   assert.match(calendar, /Marcar por uma mentorada/);
   assert.match(backend, /d\.audience === "cohorts"/);
