@@ -136,8 +136,8 @@ function reservationView(reservation, offering, joinUrl = null) {
   const timeZone = offering?.timezone || "America/Sao_Paulo";
   return {
     reservaId: reservation.id ?? reservation.reservationId,
-    inicio: reservation.starts_at ?? reservation.startsAt,
-    fim: reservation.ends_at ?? reservation.endsAt,
+    inicio: new Date(reservation.starts_at ?? reservation.startsAt).toISOString(),
+    fim: new Date(reservation.ends_at ?? reservation.endsAt).toISOString(),
     rotulo: slotLabel(reservation.starts_at ?? reservation.startsAt, timeZone),
     ...(offering ? { encontro: offering.title, mentora: mentorNameOf(offering) } : {}),
     linkMeet: joinUrl ?? reservation.meeting?.join_url ?? null,
