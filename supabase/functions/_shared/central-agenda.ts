@@ -193,6 +193,24 @@ async function confirmedAt(admin, enrollmentId, startsAt) {
   return data;
 }
 
+/** Uma chamada anterior ainda está criando este 1:1 (Google demorando): não é erro de horário. */
+async function failIfInFlight(admin, enrollmentId, startsAt) {
+  const { data, error } = await admin
+    .from("booking_reservations")
+    .select("id")
+    .eq("enrollment_id", enrollmentId)
+    .eq("status", "pending")
+    .eq("starts_at", startsAt)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (data)
+    throw new CentralError(
+      "em_andamento",
+      409,
+      "Esse 1:1 está sendo marcado agora. Chame de novo em alguns segundos.",
+    );
+}
+
 async function marcar(deps, mentee, body, now) {
   const enrollment = await bookingEnrollmentOf(deps.admin, mentee.userId);
   const startsAt = new Date(body.inicio).toISOString();
@@ -200,6 +218,7 @@ async function marcar(deps, mentee, body, now) {
   const existing = await confirmedAt(deps.admin, enrollment.id, startsAt);
   if (existing)
     return { ok: true, jaMarcado: true, ...reservationView(existing, existing.offering) };
+  await failIfInFlight(deps.admin, enrollment.id, startsAt);
   const offering = await offeringFor(deps.admin, enrollment, body.ofertaId);
   const booked = await bookSlot(deps, {
     offering,
@@ -245,6 +264,7 @@ async function remarcar(deps, mentee, body, now) {
   const offering = await offeringFor(deps.admin, enrollment, old.offering_id);
   // O novo já foi marcado numa tentativa anterior que parou no meio: só falta cancelar o antigo.
   const already = await confirmedAt(deps.admin, enrollment.id, startsAt);
+  if (!already) await failIfInFlight(deps.admin, enrollment.id, startsAt);
   const newEnd = Date.parse(startsAt) + Number(offering.duration_minutes) * 60000;
   // O banco não deixa a mesma pessoa ter dois 1:1 sobrepostos; marcar o novo antes de
   // cancelar o antigo só funciona sem sobreposição. Com sobreposição, a equipe decide.
@@ -276,6 +296,16 @@ async function remarcar(deps, mentee, body, now) {
         ignoreReservationId: old.id,
         now,
       });
+  // O novo 1:1 fica na mesma etapa da jornada do antigo. Sem isso, o confirm_booking escolhe
+  // a próxima etapa livre (a do antigo ainda está ocupada nesse momento) e desloca a trilha.
+  const oldStep = old.meeting?.journey_step_key ?? null;
+  if (!already && oldStep && booked.meetingId) {
+    const { error } = await deps.admin
+      .from("meetings")
+      .update({ journey_step_key: oldStep })
+      .eq("id", booked.meetingId);
+    if (error) console.error("[rise-central] remarcar: etapa não copiada", booked.meetingId);
+  }
   let antigoCancelado = true;
   try {
     await cancelReservation(deps, {

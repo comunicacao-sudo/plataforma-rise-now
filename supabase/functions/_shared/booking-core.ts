@@ -21,8 +21,19 @@ export class BookingError extends Error {
   }
 }
 
-const reconcileWith = (deps) =>
-  deps.reconcile ?? ((admin) => reconcileGoogleCancellations(admin, deps.googleFetch));
+/** Fila de cancelamentos do Google. Falha aqui vira aviso, nunca esconde o resultado. */
+const reconcileWith = (deps) => async (admin) => {
+  try {
+    return await (deps.reconcile ?? ((db) => reconcileGoogleCancellations(db, deps.googleFetch)))(
+      admin,
+    );
+  } catch (error) {
+    console.error("google_reconcile_failed", error?.message ?? "erro");
+    return false;
+  }
+};
+
+const GOOGLE_FAILED = "O Google não conseguiu criar o encontro. Tente novamente.";
 
 export const OFFERING_FIELDS =
   "id, mentor_id, title, description, duration_minutes, buffer_minutes, booking_notice_hours, cancellation_notice_hours, timezone, audience, status, mentor:profiles!booking_offerings_mentor_id_fkey(full_name, display_name, email), cohorts:booking_offering_cohorts(cohort_id), rules:booking_availability_rules(id, weekday, start_time, end_time, valid_from, valid_until, slot_interval_minutes, active)";
@@ -174,7 +185,7 @@ export async function bookSlot(deps, input) {
   let googleEventId = reservation.id.replaceAll("-", "");
   try {
     const mentee = enrollment.mentee;
-    const response = await googleFetch(
+    const response = await guardedGoogle(googleFetch)(
       offering.mentor_id,
       "/calendar/v3/calendars/primary/events?conferenceDataVersion=1&sendUpdates=all",
       {
@@ -196,11 +207,7 @@ export async function bookSlot(deps, input) {
         }),
       },
     );
-    if (!response.ok)
-      throw new BookingError(
-        "google_falhou",
-        "O Google não conseguiu criar o encontro. Tente novamente.",
-      );
+    if (!response.ok) throw new BookingError("google_falhou", GOOGLE_FAILED);
     const event = await response.json();
     googleEventId = event.id;
     const { data: meetingId, error: confirmError } = await admin.rpc("confirm_booking", {
@@ -231,8 +238,20 @@ export async function bookSlot(deps, input) {
   }
 }
 
+/** Erro de rede ou de token no Google vira google_falhou (com compensação), não 500. */
+function guardedGoogle(googleFetch) {
+  return async (...args) => {
+    try {
+      return await googleFetch(...args);
+    } catch (error) {
+      console.error("google_create_failed", error?.message ?? "erro");
+      throw new BookingError("google_falhou", GOOGLE_FAILED);
+    }
+  };
+}
+
 export const RESERVATION_FIELDS =
-  "id, starts_at, ends_at, status, offering_id, enrollment_id, meeting_id, offering:booking_offerings(cancellation_notice_hours), enrollment:enrollments(mentee_id), meeting:meetings(google_event_id, created_by, join_url)";
+  "id, starts_at, ends_at, status, offering_id, enrollment_id, meeting_id, offering:booking_offerings(cancellation_notice_hours), enrollment:enrollments(mentee_id), meeting:meetings(google_event_id, created_by, join_url, journey_step_key)";
 
 export async function reservationById(admin, id) {
   const { data, error } = await admin

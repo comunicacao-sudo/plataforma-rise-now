@@ -337,7 +337,7 @@ async function resposta(admin, mentee, body) {
 
 async function concluir(admin, mentee, body, ctx) {
   const { response, row, visible, questions } = await openResponse(admin, mentee, body.respostaId);
-  if (response.submitted_at) return { ok: true, jaEnviado: true };
+  // Já enviado: o envio roda de novo só para terminar a etapa, se ela tiver parado no meio.
   const faltando = missingView(questions, response.answers ?? {});
   if (faltando.length) return { ok: false, faltando };
   try {
@@ -366,24 +366,21 @@ async function convites(admin) {
     .select("user_id, authorized, phone")
     .eq("authorized", true);
   if (error) throw new Error(error.message);
-  const byPhone = new Map();
-  for (const row of data ?? []) byPhone.set(row.phone, (byPhone.get(row.phone) ?? 0) + 1);
   const list = [];
   for (const consent of data ?? []) {
-    if (byPhone.get(consent.phone) > 1) continue;
-    if (!(await authorizedWhatsAppPhone(admin, consent.user_id, consent.phone))) continue;
+    // Mesma regra das outras rotas: se o pendentes seguinte for recusar, não convida.
+    let mentee;
+    try {
+      mentee = await menteeByPhone(admin, consent.phone);
+    } catch (error) {
+      if (error instanceof CentralError) continue;
+      throw error;
+    }
+    if (mentee.userId !== consent.user_id) continue;
     const visible = await visibleQuestionnaires(admin, consent.user_id);
     if (!visible.enrollment) continue;
     const responses = await responsesFor(admin, visible.enrollment.id);
-    const { data: profile } = await admin
-      .from("profiles")
-      .select("full_name, display_name")
-      .eq("id", consent.user_id)
-      .maybeSingle();
-    const primeiroNome =
-      String(profile?.display_name || profile?.full_name || "")
-        .trim()
-        .split(/\s+/)[0] || "";
+    const primeiroNome = mentee.name;
     for (const row of journeyOrder(visible.rows)) {
       if (!questionsOf(row).length || responses.has(row.id)) continue;
       list.push({

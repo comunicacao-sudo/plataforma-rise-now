@@ -114,7 +114,13 @@ Deno.serve(async (request: Request) => {
       console.log(JSON.stringify({ rise_central: route, ok: false, erro: error.code }));
       return fail(error.code, error.message, error.status, error.extra);
     }
-    console.error("[rise-central]", route, error instanceof Error ? error.message : "erro");
+    const message = error instanceof Error ? error.message : "erro";
+    // Id fora do formato (respostaId, ofertaId, reservaId…): é "não encontrado", não falha.
+    if (/invalid input syntax for type uuid/i.test(message)) {
+      console.log(JSON.stringify({ rise_central: route, ok: false, erro: "nao_encontrado" }));
+      return fail("nao_encontrado", "Não encontrei esse registro.", 404);
+    }
+    console.error("[rise-central]", route, message);
     return fail("erro_interno", "Não consegui registrar agora. Tente de novo em instantes.", 500);
   }
 });

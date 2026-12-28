@@ -192,9 +192,45 @@ async function completeAutomaticStep(admin, enrollmentId, stepKey) {
   return data === true;
 }
 
+const RESPONSES = "journey_stage_questionnaire_responses";
+
+/**
+ * Grava o envio só se ninguém enviou antes (atômico): rascunho vira enviado com
+ * `update ... where submitted_at is null`; sem linha, `insert`. Devolve false quando outro
+ * envio chegou primeiro (site e WhatsApp ao mesmo tempo, ou clique duplo).
+ */
+async function claimSubmission(admin, existing, values, attempt = 0) {
+  if (existing) {
+    if (existing.submitted_at) return false;
+    const { data, error } = await admin
+      .from(RESPONSES)
+      .update({
+        answers: values.answers,
+        user_id: values.user_id,
+        submitted_at: values.submitted_at,
+        updated_at: values.updated_at,
+      })
+      .eq("id", existing.id)
+      .is("submitted_at", null)
+      .select("id");
+    if (error) throw new Error(error.message);
+    return (data ?? []).length > 0;
+  }
+  const { error } = await admin.from(RESPONSES).insert(values);
+  if (!error) return true;
+  if (error.code !== "23505" || attempt > 0) throw new Error(error.message);
+  // Outra chamada criou a linha no mesmo instante: decide pelo que ficou gravado.
+  const again = await readResponse(admin, values.content_id, values.enrollment_id);
+  return claimSubmission(admin, again, values, attempt + 1);
+}
+
 /**
  * Envio final de um questionário. Recusa reenvio (Ana, 23/12), grava, e conclui a etapa quando
  * todos os questionários dela foram enviados. `onStepCompleted` avisa as mentoras.
+ *
+ * Já enviado: as respostas não mudam, mas o resto do fluxo (progresso e conclusão da etapa)
+ * roda de novo antes de recusar. Assim uma tentativa que parou no meio termina na próxima;
+ * a conclusão só devolve true uma vez, então o aviso não duplica.
  */
 export async function submitStageResponse(
   admin,
@@ -211,26 +247,36 @@ export async function submitStageResponse(
 ) {
   const now = nowIso ?? new Date().toISOString();
   const existing = await readResponse(admin, row.id, enrollmentId);
-  if (existing?.submitted_at)
+  const claimed = await claimSubmission(admin, existing, {
+    content_id: row.id,
+    enrollment_id: enrollmentId,
+    user_id: userId,
+    answers,
+    submitted_at: now,
+    updated_at: now,
+  });
+  const result = await finishStage(admin, {
+    rows,
+    row,
+    enrollmentId,
+    userId,
+    onStepCompleted,
+    allSubmitted,
+    now,
+  });
+  if (!claimed)
     throw new QuestionnaireError(
       "ja_concluido",
       "Este questionário já foi enviado. As respostas não podem ser alteradas.",
       409,
     );
+  return result;
+}
 
-  const { error } = await admin.from("journey_stage_questionnaire_responses").upsert(
-    {
-      content_id: row.id,
-      enrollment_id: enrollmentId,
-      user_id: userId,
-      answers,
-      submitted_at: now,
-      updated_at: now,
-    },
-    { onConflict: "content_id,enrollment_id" },
-  );
-  if (error) throw new Error(error.message);
-
+async function finishStage(
+  admin,
+  { rows, row, enrollmentId, userId, onStepCompleted, allSubmitted, now },
+) {
   // Questionários complementares nunca substituem o envio do perfil comportamental.
   if (row.step?.resource_type === "rise_assessment")
     return { ok: true, submitted: true, stepCompleted: false };

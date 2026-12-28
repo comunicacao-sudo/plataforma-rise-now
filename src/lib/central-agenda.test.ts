@@ -459,3 +459,49 @@ test("site e central usam o mesmo núcleo de agendamento", () => {
   assert.match(backend, /cancelReservation\(bookingDeps\(c\)/);
   assert.match(central, /handleAgenda\(agendaDeps\(\)/);
 });
+
+test("remarcar mantém o novo 1:1 na mesma etapa da jornada do antigo", async () => {
+  const { db, call } = setup();
+  const old = await call("marcar", { telefone: PHONE, inicio: AT_9 });
+  const oldRow = reservations(db).find((r) => r["id"] === old.reservaId);
+  const oldMeeting = (db.tables["meetings"] ?? []).find((m) => m["id"] === oldRow?.["meeting_id"]);
+  oldMeeting!["journey_step_key"] = "etapa-1a1-1";
+  await call("remarcar", {
+    telefone: PHONE,
+    reservaId: old.reservaId,
+    inicio: "2026-12-30T13:45:00.000Z",
+  });
+  const fresh = reservations(db).find((r) => r["status"] === "confirmed");
+  const meeting = (db.tables["meetings"] ?? []).find((m) => m["id"] === fresh?.["meeting_id"]);
+  assert.equal(meeting?.["journey_step_key"], "etapa-1a1-1");
+});
+
+test("pedido repetido enquanto o primeiro ainda marca: em_andamento, não horário ocupado", async () => {
+  const pending = { ...confirmedFor("e1", AT_1045), status: "pending" };
+  const { call } = setup({ booking_reservations: [pending] });
+  assert.equal(
+    await code(call("marcar", { telefone: PHONE, inicio: AT_1045 })),
+    "em_andamento:409",
+  );
+});
+
+test("Google fora do ar (erro de rede) vira google_falhou e desfaz a reserva", async () => {
+  const { db, call } = setup();
+  const deps = {
+    admin: db.admin,
+    now: NOW,
+    googleBusy: async () => ({ connected: true, busy: [] }),
+    googleFetch: async () => {
+      throw new Error("network down");
+    },
+    reconcile: async () => {
+      throw new Error("fila fora do ar");
+    },
+  };
+  assert.equal(
+    await code(handleAgenda(deps, "marcar", { telefone: PHONE, inicio: AT_1045 })),
+    "google_falhou:502",
+  );
+  assert.equal(reservations(db)[0]?.["status"], "cancelled");
+  void call;
+});

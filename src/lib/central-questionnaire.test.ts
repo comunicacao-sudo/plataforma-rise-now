@@ -47,16 +47,31 @@ function fakeDb(seed: Record<string, Row[]>) {
   for (const [name, rows] of Object.entries(seed)) tables[name] = rows.map((r) => ({ ...r }));
   let seq = 0;
   const rpcCalls: string[] = [];
+  const completed = new Set<string>();
 
   function from(table: string) {
     const filters: Array<(row: Row) => boolean> = [];
-    let op: "select" | "upsert" | "update" = "select";
+    let op: "select" | "upsert" | "update" | "insert" = "select";
     let payload: Row = {};
     let opts: Row = {};
     let max = Infinity;
     const rows = () => (tables[table] ??= []);
 
     function run(): Row[] {
+      if (op === "insert") {
+        if (
+          table === "journey_stage_questionnaire_responses" &&
+          rows().some(
+            (r) =>
+              r["content_id"] === payload["content_id"] &&
+              r["enrollment_id"] === payload["enrollment_id"],
+          )
+        )
+          throw Object.assign(new Error("duplicate"), { code: "23505" });
+        const created = { id: `id-${++seq}`, ...payload };
+        rows().push(created);
+        return [created];
+      }
       if (op === "upsert") {
         const keys = String(opts["onConflict"] ?? "id").split(",");
         const found = rows().find((r) => keys.every((k) => r[k] === payload[k]));
@@ -91,13 +106,21 @@ function fakeDb(seed: Record<string, Row[]>) {
       limit: (n: number) => ((max = n), chain),
       upsert: (p: Row, o: Row = {}) => ((op = "upsert"), (payload = p), (opts = o), chain),
       update: (p: Row) => ((op = "update"), (payload = p), chain),
+      insert: (p: Row) => ((op = "insert"), (payload = p), chain),
       maybeSingle: async () => ({ data: run()[0] ?? null, error: null }),
       single: async () => {
         const row = run()[0];
         return row ? { data: row, error: null } : { data: null, error: { message: "not found" } };
       },
-      then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
-        Promise.resolve({ data: run(), error: null }).then(resolve, reject),
+      then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => {
+        let out: { data: Row[] | null; error: unknown };
+        try {
+          out = { data: run(), error: null };
+        } catch (error) {
+          out = { data: null, error };
+        }
+        return Promise.resolve(out).then(resolve, reject);
+      },
     };
     return chain;
   }
@@ -107,7 +130,14 @@ function fakeDb(seed: Record<string, Row[]>) {
     rpcCalls,
     admin: {
       from,
-      rpc: async (name: string) => (rpcCalls.push(name), { data: true, error: null }),
+      // Como no banco: a conclusão automática só devolve true na primeira vez.
+      rpc: async (name: string, args: Record<string, unknown> = {}) => {
+        rpcCalls.push(name);
+        const key = `${name}:${String(args["p_enrollment_id"])}:${String(args["p_step_key"])}`;
+        const first = !completed.has(key);
+        completed.add(key);
+        return { data: first, error: null };
+      },
     },
   };
 }
@@ -537,4 +567,79 @@ test("escolha também aceita o texto exato da opção", () => {
     () => interpretReply(question, { texto: "talvez" }),
     (e: unknown) => (e as { code?: string }).code === "formato_invalido",
   );
+});
+
+test("enviado com a etapa parada no meio: a nova tentativa conclui a etapa e avisa uma vez", async () => {
+  const db = seed();
+  const row = { ...R(db, "journey_stage_contents"), step: { resource_type: "questionnaire" } };
+  const answers = cleanSubmission(questionsOf(row), { a: "x", b: "Calmo" });
+  let notices = 0;
+  let progressFails = true;
+  const realFrom = db.admin.from;
+  const admin = {
+    ...db.admin,
+    from: (table: string) => {
+      const chain = realFrom(table) as Record<string, unknown>;
+      if (table === "journey_content_progress" && progressFails) {
+        progressFails = false;
+        return {
+          ...chain,
+          select: () => ({
+            eq: () => ({
+              eq: () => ({ maybeSingle: async () => ({ data: null, error: { message: "x" } }) }),
+            }),
+          }),
+        };
+      }
+      return chain;
+    },
+  };
+  const args = {
+    rows: [row],
+    row,
+    enrollmentId: "e1",
+    userId: "u1",
+    answers,
+    onStepCompleted: async () => {
+      notices += 1;
+    },
+  };
+  await assert.rejects(submitStageResponse(admin, args), /não foi possível atualizar o progresso/);
+  assert.ok(R(db, "journey_stage_questionnaire_responses")["submitted_at"]);
+  // A nova tentativa recusa a troca de respostas, mas termina a etapa antes.
+  assert.equal(
+    await code(submitStageResponse(admin, { ...args, answers: { a: "outra", b: "Irritado" } })),
+    "ja_concluido:409",
+  );
+  assert.deepEqual(R(db, "journey_stage_questionnaire_responses")["answers"], answers);
+  assert.ok(db.rpcCalls.includes("complete_automatic_journey_step"));
+  assert.equal(notices, 1);
+});
+
+test("dois envios ao mesmo tempo: só o primeiro grava", async () => {
+  const db = seed();
+  T(db, "journey_stage_questionnaire_responses").push({
+    id: "r1",
+    content_id: "q1",
+    enrollment_id: "e1",
+    user_id: "u1",
+    answers: {},
+    submitted_at: null,
+  });
+  const row = { ...R(db, "journey_stage_contents"), step: { resource_type: "questionnaire" } };
+  const base = {
+    rows: [row],
+    row,
+    enrollmentId: "e1",
+    userId: "u1",
+    onStepCompleted: async () => {},
+  };
+  const first = cleanSubmission(questionsOf(row), { a: "primeiro", b: "Calmo" });
+  const second = cleanSubmission(questionsOf(row), { a: "segundo", b: "Irritado" });
+  const results = await Promise.all([
+    code(submitStageResponse(db.admin, { ...base, answers: first })),
+    code(submitStageResponse(db.admin, { ...base, answers: second })),
+  ]);
+  assert.deepEqual(results.sort(), ["ja_concluido:409", "ok"]);
+  assert.equal(T(db, "journey_stage_questionnaire_responses").length, 1);
 });
