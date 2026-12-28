@@ -8,6 +8,7 @@
  */
 import { ASSISTANT_BASE } from "./assistant-base.ts";
 import { agendaFacts } from "./central-agenda.ts";
+import { isJourneyContentLocked } from "./content-visibility.ts";
 
 export const HANDOFF_TEXT =
   "Vou chamar a Ana para te responder direitinho. Ela já fica sabendo do que você me contou. 🙂";
@@ -95,6 +96,82 @@ async function profileOf(admin, userId) {
   return data;
 }
 
+const MAX_LOCKED = 12;
+
+/** "dd/mm" em Brasília, como o "Libera em" de Minha jornada. */
+function shortDate(iso) {
+  return new Date(iso).toLocaleDateString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    timeZone: "America/Sao_Paulo",
+  });
+}
+
+/**
+ * Etapas ainda bloqueadas da pessoa, com a mesma regra de Minha jornada: mês da jornada ainda
+ * não chegou ou release_at no futuro. Data mostrada: release_at, senão scheduled_at da etapa;
+ * sem data, a previsão da equipe; sem nada, "Em breve". Falha aqui não derruba a resposta.
+ */
+export async function lockedSteps(admin, userId, now = Date.now()) {
+  try {
+    const { data: enrollment } = await admin
+      .from("enrollments")
+      .select("id, program_id, cohort_id, current_month")
+      .eq("mentee_id", userId)
+      .neq("status", "desativada")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (!enrollment) return [];
+    const [pillars, assignments] = await Promise.all([
+      admin
+        .from("journey_pillars")
+        .select("id, current_published_version_id")
+        .eq("program_id", enrollment.program_id),
+      admin
+        .from("enrollment_journey_versions")
+        .select("pillar_id, version_id")
+        .eq("enrollment_id", enrollment.id),
+    ]);
+    if (pillars.error || assignments.error) return [];
+    const assigned = new Map((assignments.data ?? []).map((a) => [a.pillar_id, a.version_id]));
+    const versionIds = (pillars.data ?? [])
+      .map((p) => assigned.get(p.id) ?? p.current_published_version_id)
+      .filter(Boolean);
+    if (!versionIds.length) return [];
+    const { data: steps, error } = await admin
+      .from("journey_steps")
+      .select(
+        "stable_key, title, month_number, position, release_at, scheduled_at, forecast_label, access_scope, cohort_id, mentee_id",
+      )
+      .in("version_id", versionIds)
+      .is("archived_at", null)
+      .order("position");
+    if (error) return [];
+    return (steps ?? [])
+      .filter(
+        (s) =>
+          s.access_scope === "general" ||
+          (s.access_scope === "cohort" && s.cohort_id === enrollment.cohort_id) ||
+          (s.access_scope === "mentee" && s.mentee_id === userId),
+      )
+      .filter((s) => isJourneyContentLocked(s, enrollment.current_month, now))
+      .sort((a, b) => a.month_number - b.month_number || a.position - b.position)
+      .slice(0, MAX_LOCKED)
+      .map((s) => {
+        const when = s.release_at ?? s.scheduled_at;
+        return {
+          etapa: s.title,
+          mes: s.month_number,
+          liberaEm: when ? shortDate(when) : null,
+          previsao: when ? null : (s.forecast_label ?? null),
+        };
+      });
+  } catch {
+    return [];
+  }
+}
+
 /** "Marque até": períodos de 1:1 ainda abertos da matrícula ativa. */
 async function openWindows(admin, userId, now) {
   const { data: enrollment } = await admin
@@ -131,6 +208,7 @@ export async function contactFacts(deps, input, now = Date.now()) {
   if (!subjectId) return facts;
   const subject = input.tipo === "mentorada" ? me : await profileOf(admin, subjectId);
   const windows = await openWindows(admin, subjectId, now);
+  const blocked = await lockedSteps(admin, subjectId, now);
   const agenda = windows.matriculaAtiva
     ? await agendaFacts(deps, { userId: subjectId, name: firstName(subject) }, now)
     : { reservas: [], horarios: [], oferta: null, aviso: "sem_matricula" };
@@ -148,6 +226,7 @@ export async function contactFacts(deps, input, now = Date.now()) {
     })),
     horariosLivres: agenda.horarios.map((h) => ({ inicio: h.inicio, rotulo: h.rotulo })),
     avisoAgenda: agenda.aviso,
+    etapasBloqueadas: blocked,
   };
   return facts;
 }
@@ -160,6 +239,7 @@ export function assistantInstructions() {
     "Siga o texto da base quase literal, trocando {nome} pelo primeiro nome e {linkMeet} pelo link real. Sem link real: passe para a Ana.",
     "Agenda: ofereça só horários de horariosLivres, pelo rótulo. Para marcar, remarcar ou cancelar, primeiro pergunte 'Posso marcar ...?' e use acao.confirmado = false. Só use confirmado = true quando a ÚLTIMA mensagem da pessoa disser sim a um horário que você ofereceu, e mesmo assim nunca diga 'marcado': diga 'Vou confirmar na plataforma'.",
     "Remarcar ou cancelar: use o reservaId de proximos1a1. Se podeMudar for false, não ofereça: passe para a Ana.",
+    "Etapa bloqueada (item 2.2): procure em etapasBloqueadas pelo nome. Com liberaEm, diga 'Libera em dd/mm'. Sem liberaEm e com previsao, use a previsão. Sem nenhum dos dois, ou se a etapa não estiver na lista, diga 'Em breve' e não invente data.",
     "Tipo 'equipe': quem escreve é da equipe RISE e pode pedir pela mentorada dos dados.",
     "Mensagens de 1 a 4 linhas, no máximo um emoji. item_base: o número do item usado (ex.: '5.1') ou null.",
     "",
