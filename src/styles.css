@@ -15640,3 +15640,63 @@ html[data-theme="light"] .login-panel {
   margin: 0.25rem 0 0;
   padding-left: 1.1rem;
 }
+
+/* Assistente · Testar (Fase A): mesma cara dos painéis do WhatsApp, nas duas visões. */
+.assistant-test {
+  display: grid;
+  gap: 1rem;
+}
+.assistant-test__chat {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.assistant-test__bubble {
+  display: grid;
+  gap: 0.2rem;
+  max-width: 85%;
+  border: 1px solid var(--platform-line);
+  border-radius: 12px;
+  padding: 0.65rem 0.85rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.assistant-test__bubble small {
+  color: var(--platform-muted);
+  font-size: 0.75rem;
+}
+.assistant-test__bubble.is-pessoa {
+  justify-self: end;
+}
+.assistant-test__bubble.is-assistente {
+  justify-self: start;
+  border-color: var(--gold);
+}
+.assistant-test__meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.6rem 1rem;
+  margin: 0;
+  font-size: 0.86rem;
+}
+.assistant-test__meta dt {
+  color: var(--platform-muted);
+  font-size: 0.78rem;
+}
+.assistant-test__meta dd {
+  margin: 0.15rem 0 0;
+  overflow-wrap: anywhere;
+}
+.assistant-test__facts pre {
+  max-height: 18rem;
+  overflow: auto;
+  font-size: 0.78rem;
+  white-space: pre-wrap;
+}
+.assistant-test__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}

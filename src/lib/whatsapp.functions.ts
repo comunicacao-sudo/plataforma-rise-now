@@ -153,3 +153,25 @@ export const sendWhatsAppTest = createEdgeFunction<
   { phone: string; message: string },
   ActionResult
 >("sendWhatsAppTest");
+
+/** Assistente, Fase A: a equipe testa a resposta para uma mensagem, sem WhatsApp e sem marcar nada. */
+export type AssistantTurn = { papel: "pessoa" | "assistente"; texto: string };
+export type AssistantAnswer = {
+  resposta: string;
+  intencao: string;
+  precisaAna: boolean;
+  motivo: string;
+  itemBase: string | null;
+  acao: { tipo: string; inicio: string | null; reservaId: string | null; confirmado: boolean };
+  travas: string[];
+  fatos: unknown;
+};
+export const testAssistant = createEdgeFunction<
+  {
+    tipo: "mentorada" | "equipe" | "desconhecido";
+    userId?: string;
+    sobreUserId?: string;
+    mensagens: AssistantTurn[];
+  },
+  AssistantAnswer
+>("testAssistant");

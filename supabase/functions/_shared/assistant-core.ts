@@ -1,0 +1,314 @@
+// @ts-nocheck
+/**
+ * Assistente da RISE NOW, Fase A (plano 2026-12-22, atualização de 28/12): o "cérebro" testado
+ * numa página só da equipe, sem WhatsApp. Responde só com a base aprovada pela Ana
+ * (assistant-base.ts) e com os dados reais da pessoa. Nada é marcado, remarcado ou cancelado
+ * aqui: a ação sugerida volta para a tela. Na Fase B quem executa é a central, pelas rotas
+ * de rise-central/agenda, e só depois do "sim" da pessoa.
+ */
+import { ASSISTANT_BASE } from "./assistant-base.ts";
+import { agendaFacts } from "./central-agenda.ts";
+
+export const HANDOFF_TEXT =
+  "Vou chamar a Ana para te responder direitinho. Ela já fica sabendo do que você me contou. 🙂";
+export const UNKNOWN_CONTACT_TEXT =
+  "Oi! Aqui é a equipe da RISE NOW. No momento não temos turma aberta. Vou avisar a Ana do seu interesse para ela te chamar. 🙂";
+
+export const CONTACT_KINDS = ["mentorada", "equipe", "desconhecido"];
+const INTENTS = [
+  "saudacao",
+  "duvida",
+  "agenda_ver",
+  "agenda_marcar",
+  "agenda_remarcar",
+  "agenda_cancelar",
+  "passar_ana",
+];
+const ACTIONS = ["nenhuma", "ver_horarios", "marcar", "remarcar", "cancelar"];
+const MAX_TURNS = 12;
+const MAX_CHARS = 1200;
+const MAX_REPLY = 700;
+
+export const ASSISTANT_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["resposta", "intencao", "precisa_ana", "motivo", "item_base", "acao"],
+  properties: {
+    resposta: { type: "string" },
+    intencao: { type: "string", enum: INTENTS },
+    precisa_ana: { type: "boolean" },
+    motivo: { type: "string" },
+    item_base: { type: ["string", "null"] },
+    acao: {
+      type: "object",
+      additionalProperties: false,
+      required: ["tipo", "inicio", "reservaId", "confirmado"],
+      properties: {
+        tipo: { type: "string", enum: ACTIONS },
+        inicio: { type: ["string", "null"] },
+        reservaId: { type: ["string", "null"] },
+        confirmado: { type: "boolean" },
+      },
+    },
+  },
+};
+
+export class AssistantError extends Error {
+  code;
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+  }
+}
+
+/** Conversa vinda da tela: só papéis conhecidos, texto curto, as últimas mensagens. */
+export function cleanConversation(messages) {
+  if (!Array.isArray(messages)) throw new AssistantError("dados_invalidos", "Conversa inválida.");
+  const turns = messages
+    .filter(
+      (m) =>
+        m &&
+        (m.papel === "pessoa" || m.papel === "assistente") &&
+        typeof m.texto === "string" &&
+        m.texto.trim(),
+    )
+    .map((m) => ({ papel: m.papel, texto: m.texto.trim().slice(0, MAX_CHARS) }))
+    .slice(-MAX_TURNS);
+  if (!turns.length || turns[turns.length - 1].papel !== "pessoa")
+    throw new AssistantError("dados_invalidos", "Escreva a mensagem da pessoa.");
+  return turns;
+}
+
+function firstName(profile) {
+  const name = String(profile?.display_name || profile?.full_name || "").trim();
+  return name.split(/\s+/)[0] || null;
+}
+
+async function profileOf(admin, userId) {
+  const { data, error } = await admin
+    .from("profiles")
+    .select("id, full_name, display_name")
+    .eq("id", userId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) throw new AssistantError("pessoa_nao_encontrada", "Pessoa não encontrada.");
+  return data;
+}
+
+/** "Marque até": períodos de 1:1 ainda abertos da matrícula ativa. */
+async function openWindows(admin, userId, now) {
+  const { data: enrollment } = await admin
+    .from("enrollments")
+    .select("id")
+    .eq("mentee_id", userId)
+    .eq("status", "ativa")
+    .maybeSingle();
+  if (!enrollment) return { matriculaAtiva: false, prazos: [] };
+  const today = new Date(now).toISOString().slice(0, 10);
+  try {
+    const { data, error } = await admin
+      .from("one_to_one_windows")
+      .select("opens_on, closes_on")
+      .eq("enrollment_id", enrollment.id)
+      .gte("closes_on", today);
+    if (error) return { matriculaAtiva: true, prazos: [] };
+    return {
+      matriculaAtiva: true,
+      prazos: (data ?? []).map((w) => ({ abre: w.opens_on, marqueAte: w.closes_on })),
+    };
+  } catch {
+    return { matriculaAtiva: true, prazos: [] };
+  }
+}
+
+/** Dados reais que a assistente pode usar. Tudo o que não estiver aqui, ela não sabe. */
+export async function contactFacts(deps, input, now = Date.now()) {
+  const admin = deps.admin;
+  if (input.tipo === "desconhecido") return { tipo: "desconhecido" };
+  const me = await profileOf(admin, input.userId);
+  const facts = { tipo: input.tipo, nome: firstName(me) };
+  const subjectId = input.tipo === "mentorada" ? input.userId : input.sobreUserId;
+  if (!subjectId) return facts;
+  const subject = input.tipo === "mentorada" ? me : await profileOf(admin, subjectId);
+  const windows = await openWindows(admin, subjectId, now);
+  const agenda = windows.matriculaAtiva
+    ? await agendaFacts(deps, { userId: subjectId, name: firstName(subject) }, now)
+    : { reservas: [], horarios: [], oferta: null, aviso: "sem_matricula" };
+  facts.mentorada = {
+    nome: firstName(subject),
+    matriculaAtiva: windows.matriculaAtiva,
+    prazos1a1: windows.prazos,
+    oferta1a1: agenda.oferta,
+    proximos1a1: agenda.reservas.map((r) => ({
+      reservaId: r.reservaId,
+      quando: r.rotulo,
+      mentora: r.mentora ?? null,
+      linkMeet: r.linkMeet,
+      podeMudar: r.podeMudar,
+    })),
+    horariosLivres: agenda.horarios.map((h) => ({ inicio: h.inicio, rotulo: h.rotulo })),
+    avisoAgenda: agenda.aviso,
+  };
+  return facts;
+}
+
+export function assistantInstructions() {
+  return [
+    "Você é o atendimento automático da RISE NOW no WhatsApp. Escreva em português do Brasil.",
+    "Responda SOMENTE com o que está na BASE APROVADA abaixo e nos DADOS DA PESSOA. Nunca invente data, horário, link, prazo, preço ou regra.",
+    "Se a pergunta não estiver na base, ou estiver em 'Sempre passa para a Ana', ou for um item [ANA]: precisa_ana = true, intencao = passar_ana, e use a mensagem padrão de passagem.",
+    "Siga o texto da base quase literal, trocando {nome} pelo primeiro nome e {linkMeet} pelo link real. Sem link real: passe para a Ana.",
+    "Agenda: ofereça só horários de horariosLivres, pelo rótulo. Para marcar, remarcar ou cancelar, primeiro pergunte 'Posso marcar ...?' e use acao.confirmado = false. Só use confirmado = true quando a ÚLTIMA mensagem da pessoa disser sim a um horário que você ofereceu, e mesmo assim nunca diga 'marcado': diga 'Vou confirmar na plataforma'.",
+    "Remarcar ou cancelar: use o reservaId de proximos1a1. Se podeMudar for false, não ofereça: passe para a Ana.",
+    "Tipo 'equipe': quem escreve é da equipe RISE e pode pedir pela mentorada dos dados.",
+    "Mensagens de 1 a 4 linhas, no máximo um emoji. item_base: o número do item usado (ex.: '5.1') ou null.",
+    "",
+    "=== BASE APROVADA ===",
+    ASSISTANT_BASE,
+  ].join("\n");
+}
+
+export function assistantInput(facts, turns) {
+  return [
+    `DADOS DA PESSOA (JSON):\n${JSON.stringify(facts)}`,
+    "CONVERSA:",
+    ...turns.map((t) => `${t.papel === "pessoa" ? "Pessoa" : "Assistente"}: ${t.texto}`),
+  ].join("\n");
+}
+
+/** Travas depois do modelo: o que ele disser, estas regras valem. */
+export function enforceRules(out, facts) {
+  const result = {
+    resposta: String(out?.resposta ?? "")
+      .trim()
+      .slice(0, MAX_REPLY),
+    intencao: INTENTS.includes(out?.intencao) ? out.intencao : "duvida",
+    precisaAna: out?.precisa_ana === true,
+    motivo: String(out?.motivo ?? "").slice(0, 300),
+    itemBase: typeof out?.item_base === "string" ? out.item_base.slice(0, 10) : null,
+    acao: {
+      tipo: ACTIONS.includes(out?.acao?.tipo) ? out.acao.tipo : "nenhuma",
+      inicio: typeof out?.acao?.inicio === "string" ? out.acao.inicio : null,
+      reservaId: typeof out?.acao?.reservaId === "string" ? out.acao.reservaId : null,
+      confirmado: out?.acao?.confirmado === true,
+    },
+    travas: [],
+  };
+  const m = facts?.mentorada;
+  const free = new Set((m?.horariosLivres ?? []).map((h) => Date.parse(h.inicio)));
+  const own = new Map((m?.proximos1a1 ?? []).map((r) => [r.reservaId, r]));
+  const a = result.acao;
+  if (a.tipo !== "nenhuma" && !m) {
+    result.travas.push("ação de agenda sem mentorada nos dados");
+    a.tipo = "nenhuma";
+    a.confirmado = false;
+  }
+  if ((a.tipo === "marcar" || a.tipo === "remarcar") && !free.has(Date.parse(a.inicio ?? ""))) {
+    if (a.confirmado) result.travas.push("horário fora da lista de livres: não confirma");
+    a.confirmado = false;
+  }
+  if ((a.tipo === "remarcar" || a.tipo === "cancelar") && a.reservaId) {
+    const reservation = own.get(a.reservaId);
+    if (!reservation) {
+      result.travas.push("reserva que não é da pessoa");
+      a.confirmado = false;
+      a.reservaId = null;
+    } else if (!reservation.podeMudar) {
+      result.travas.push("prazo de mudança encerrado: passa para a Ana");
+      a.confirmado = false;
+      result.precisaAna = true;
+    }
+  }
+  if ((a.tipo === "remarcar" || a.tipo === "cancelar") && !a.reservaId) a.confirmado = false;
+  if (
+    /\bmarcad[oa]\b|\bcancelad[oa]\b|\bremarcad[oa]\b/i.test(result.resposta) &&
+    a.tipo !== "nenhuma"
+  ) {
+    result.travas.push("disse que já está feito antes da plataforma confirmar");
+    result.resposta = a.confirmado
+      ? "Perfeito! Vou confirmar na plataforma e já te aviso."
+      : result.resposta;
+  }
+  if (result.intencao === "passar_ana") result.precisaAna = true;
+  if (result.precisaAna) {
+    a.tipo = "nenhuma";
+    a.confirmado = false;
+    if (!result.resposta) result.resposta = HANDOFF_TEXT;
+  }
+  if (!result.resposta) {
+    result.precisaAna = true;
+    result.resposta = HANDOFF_TEXT;
+    result.travas.push("resposta vazia");
+  }
+  return result;
+}
+
+/** Chamada à OpenAI (Responses API, saída estruturada). `fetchImpl` é trocável nos testes. */
+export function openAIResponder({ apiKey, model, fetchImpl = fetch }) {
+  return async (instructions, input) => {
+    const response = await fetchImpl("https://api.openai.com/v1/responses", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model,
+        store: false,
+        reasoning: { effort: "low" },
+        max_output_tokens: 1500,
+        instructions,
+        input,
+        text: {
+          format: {
+            type: "json_schema",
+            name: "resposta_assistente_rise",
+            strict: true,
+            schema: ASSISTANT_SCHEMA,
+          },
+        },
+      }),
+      signal: AbortSignal.timeout(45_000),
+    });
+    if (!response.ok) throw new Error(`OpenAI HTTP ${response.status}`);
+    const payload = await response.json();
+    for (const item of payload?.output ?? [])
+      for (const content of item?.content ?? []) {
+        if (content?.type === "refusal") throw new Error("A OpenAI recusou.");
+        if (content?.type === "output_text") return JSON.parse(content.text);
+      }
+    throw new Error("A OpenAI não devolveu a resposta estruturada.");
+  };
+}
+
+/**
+ * Uma resposta da assistente. `deps`: { admin, googleFetch, googleBusy, respond, now? }.
+ * `respond(instructions, input)` devolve o JSON do modelo.
+ */
+export async function askAssistant(deps, input) {
+  if (!CONTACT_KINDS.includes(input?.tipo))
+    throw new AssistantError("dados_invalidos", "Tipo de contato inválido.");
+  if (input.tipo !== "desconhecido" && typeof input.userId !== "string")
+    throw new AssistantError("dados_invalidos", "Escolha a pessoa.");
+  const turns = cleanConversation(input.mensagens);
+  const facts = await contactFacts(deps, input, deps.now ?? Date.now());
+  if (input.tipo === "desconhecido")
+    return {
+      resposta: UNKNOWN_CONTACT_TEXT,
+      intencao: "passar_ana",
+      precisaAna: true,
+      motivo: "Contato sem cadastro na plataforma (decisão de 22/12: sem venda pela assistente).",
+      itemBase: null,
+      acao: { tipo: "nenhuma", inicio: null, reservaId: null, confirmado: false },
+      travas: [],
+      fatos: facts,
+    };
+  let raw;
+  try {
+    raw = await deps.respond(assistantInstructions(), assistantInput(facts, turns));
+  } catch (error) {
+    return {
+      ...enforceRules({ resposta: "", precisa_ana: true, intencao: "passar_ana" }, facts),
+      motivo: `Falha da IA: ${error instanceof Error ? error.message : "erro"}`.slice(0, 300),
+      fatos: facts,
+    };
+  }
+  return { ...enforceRules(raw, facts), fatos: facts };
+}
