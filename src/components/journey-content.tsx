@@ -133,6 +133,8 @@ function StageQuestionnaire({
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  // Enviado fica travado (Ana, 23/12): o servidor recusa reenvio, então a tela também.
+  const locked = Boolean(query.data?.submitted);
 
   useEffect(() => {
     if (query.data?.answers) setAnswers(query.data.answers);
@@ -180,7 +182,7 @@ function StageQuestionnaire({
             {question.type === "long_text" ? (
               <textarea
                 rows={5}
-                disabled={busy || query.isPending || query.isError}
+                disabled={busy || locked || query.isPending || query.isError}
                 value={answers[question.id] ?? ""}
                 onChange={(event) =>
                   setAnswers((current) => ({ ...current, [question.id]: event.target.value }))
@@ -188,7 +190,7 @@ function StageQuestionnaire({
               />
             ) : question.type === "single_choice" ? (
               <select
-                disabled={busy || query.isPending || query.isError}
+                disabled={busy || locked || query.isPending || query.isError}
                 value={answers[question.id] ?? ""}
                 onChange={(event) =>
                   setAnswers((current) => ({ ...current, [question.id]: event.target.value }))
@@ -203,7 +205,7 @@ function StageQuestionnaire({
               </select>
             ) : (
               <input
-                disabled={busy || query.isPending || query.isError}
+                disabled={busy || locked || query.isPending || query.isError}
                 value={answers[question.id] ?? ""}
                 onChange={(event) =>
                   setAnswers((current) => ({ ...current, [question.id]: event.target.value }))
@@ -213,14 +215,20 @@ function StageQuestionnaire({
           </label>
         ))}
         {message ? <p className="form-message">{message}</p> : null}
-        <button
-          className="button button--primary"
-          type="button"
-          onClick={() => void send()}
-          disabled={busy || query.isPending || query.isError}
-        >
-          {busy ? "Enviando…" : query.data?.submitted ? "Atualizar respostas" : "Enviar respostas"}
-        </button>
+        {locked ? (
+          <p className="form-message">
+            Respostas enviadas. Depois do envio, elas não podem ser alteradas.
+          </p>
+        ) : (
+          <button
+            className="button button--primary"
+            type="button"
+            onClick={() => void send()}
+            disabled={busy || query.isPending || query.isError}
+          >
+            {busy ? "Enviando…" : "Enviar respostas"}
+          </button>
+        )}
         {onNext && query.data?.submitted ? (
           <button className="button button--glass" type="button" onClick={onNext}>
             {nextLabel ?? "Continuar"} <ArrowRight size={17} />
