@@ -45,6 +45,7 @@ import { contentRequestAllowed } from "../_shared/content-access.ts";
 import { journeyProgressByEnrollment } from "../_shared/journey-progress.ts";
 import { listRise90Stale } from "../_shared/rise90-stale.ts";
 import { loadHistory, loadPending } from "../_shared/pending-load.ts";
+import { auditRow, writeAudit } from "../_shared/audit-entry.ts";
 import { publicErrorMessage, withAllowedOrigin } from "../_shared/http-guard.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.117.2";
 import {
@@ -167,9 +168,13 @@ async function protectedAction(c: Context, action: string, d: any) {
   if (action === "restoreTrashResource") return protectedService(c).restore(d);
   throw new Error("Operação inválida.");
 }
+/** Auditoria do rise-backend: canal "equipe" quando a ação é sobre outra pessoa, senão "plataforma". */
 async function audit(c: Context, action: string, target: string, payload: unknown = null) {
-  await c.admin.from("audit_log").insert({ actor_id: c.userId, action, target, payload });
+  const channel = AUDIT_TEAM_ACTIONS.has(action) ? "equipe" : "plataforma";
+  const ok = await writeAudit(c.admin, auditRow(action, target, c.userId, payload, channel));
+  if (!ok) console.error("[rise-backend] auditoria não gravada", action);
 }
+const AUDIT_TEAM_ACTIONS = new Set(["one_to_one_booked_for_mentee", "enrollment_updated"]);
 const officialMentors = new Set([
   "camilaum@pamarisdigital.com",
   "comunicacao@pamarisdigital.com",

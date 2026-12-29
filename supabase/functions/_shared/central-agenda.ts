@@ -234,6 +234,7 @@ async function marcar(deps, mentee, body, now) {
   });
   await deps.audit?.("one_to_one_via_central", booked.reservationId, mentee.userId, {
     acao: "marcar",
+    enrollmentId: enrollment.id,
     startsAt: booked.startsAt,
   });
   return { ok: true, jaMarcado: false, ...reservationView(booked, offering, booked.joinUrl) };
@@ -325,6 +326,7 @@ async function remarcar(deps, mentee, body, now) {
   }
   await deps.audit?.("one_to_one_via_central", booked.reservationId, mentee.userId, {
     acao: "remarcar",
+    enrollmentId: enrollment.id,
     de: old.id,
     startsAt: booked.startsAt,
     antigoCancelado,
@@ -351,6 +353,7 @@ async function cancelar(deps, mentee, body, now) {
   if (!result.alreadyCancelled)
     await deps.audit?.("one_to_one_via_central", reservation.id, mentee.userId, {
       acao: "cancelar",
+      enrollmentId: enrollment.id,
     });
   return {
     ok: true,
