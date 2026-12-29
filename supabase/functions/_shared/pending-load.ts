@@ -69,7 +69,7 @@ async function stepsByEnrollment(admin, enrollments) {
         await admin
           .from("journey_steps")
           .select(
-            "version_id, stable_key, title, required, month_number, release_at, scheduled_at, completion_rule, access_scope, cohort_id, mentee_id, position",
+            "version_id, stable_key, title, format, required, month_number, release_at, scheduled_at, completion_rule, access_scope, cohort_id, mentee_id, position",
           )
           .in("version_id", [...allVersions])
           .is("archived_at", null)
@@ -88,9 +88,26 @@ async function stepsByEnrollment(admin, enrollments) {
   return result;
 }
 
+/** Tipos cuja chave é a mesma para todas as participantes (dá para dispensar "para todas"). */
+export const SHARED_KINDS = ["questionario", "aula", "etapa"];
+
+/** Dispensas ativas das matrículas (as "para todas" têm enrollment_id nulo). */
+async function activeDismissals(admin, ids) {
+  const result = await admin
+    .from("pending_dismissals")
+    .select("id, enrollment_id, pending_key, dismissed_at")
+    .is("restored_at", null)
+    .limit(MAX_ROWS);
+  // Sem a tabela (antes da migração), nada está dispensado.
+  if (result.error) return [];
+  const wanted = new Set(ids);
+  return (result.data ?? []).filter((d) => !d.enrollment_id || wanted.has(d.enrollment_id));
+}
+
 /**
  * Pendências de cada matrícula ativa. `scope`: { ids } ou { menteeId }; sem nada, todas.
- * Devolve [{ enrollmentId, menteeId, nome, itens }] com as mais carregadas primeiro.
+ * Devolve [{ enrollmentId, menteeId, nome, itens, dispensadas }] com as mais carregadas primeiro.
+ * `itens` já vem sem as dispensadas; `dispensadas` traz cada uma com a dispensa.
  */
 export async function loadPending(admin, scope = {}, now = Date.now()) {
   const enrollments = await activeEnrollments(admin, scope);
@@ -98,6 +115,7 @@ export async function loadPending(admin, scope = {}, now = Date.now()) {
   const ids = enrollments.map((e) => e.id);
   const steps = await stepsByEnrollment(admin, enrollments);
   const stepKeys = [...new Set([...steps.values()].flat().map((s) => s.stable_key))];
+  const dismissals = await activeDismissals(admin, ids);
   const [progress, windows, reservations, contents, responses, videos, goals, checkins, tasks] =
     await Promise.all([
       admin
@@ -213,6 +231,7 @@ export async function loadPending(admin, scope = {}, now = Date.now()) {
           releaseAt: s.release_at ?? null,
           scheduledAt: s.scheduled_at ?? null,
           completionRule: s.completion_rule ?? "player_ended",
+          format: s.format ?? null,
         })),
         completedStepKeys: mine(progressRows).map((r) => r.step_key),
         windows: mine(windowRows).map((w) => ({
@@ -247,7 +266,34 @@ export async function loadPending(admin, scope = {}, now = Date.now()) {
       },
       now,
     );
-    return { enrollmentId: e.id, menteeId: e.mentee_id, nome: nameOf(e.mentee), itens };
+    const mineDismissed = new Map();
+    for (const d of dismissals)
+      if (!d.enrollment_id || d.enrollment_id === e.id) {
+        // A dispensa só desta participante vale mais que a "para todas" (é a que se desfaz aqui).
+        const current = mineDismissed.get(d.pending_key);
+        if (!current || (d.enrollment_id && !current.enrollment_id))
+          mineDismissed.set(d.pending_key, d);
+      }
+    const kept = [];
+    const dispensadas = [];
+    for (const item of itens) {
+      const d = mineDismissed.get(item.key);
+      if (!d) kept.push(item);
+      else
+        dispensadas.push({
+          ...item,
+          dispensaId: d.id,
+          paraTodas: !d.enrollment_id,
+          dispensadaEm: d.dismissed_at,
+        });
+    }
+    return {
+      enrollmentId: e.id,
+      menteeId: e.mentee_id,
+      nome: nameOf(e.mentee),
+      itens: kept,
+      dispensadas,
+    };
   });
   return rows.sort(
     (a, b) => b.itens.length - a.itens.length || a.nome.localeCompare(b.nome, "pt-BR"),

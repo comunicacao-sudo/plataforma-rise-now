@@ -320,3 +320,63 @@ test("tarefas: criar e remover só a equipe; dar baixa a equipe ou a dona da tar
   assert.match(body, /if \(!staff && !own\) throw/);
   assert.doesNotMatch(body, /\.delete\(/);
 });
+
+test("não cobrar: só de uma participante ou de todas; a dispensa some das pendências e fica listada", async () => {
+  const tables = {
+    ...db(),
+    pending_dismissals: [
+      {
+        id: "d1",
+        enrollment_id: "e1",
+        pending_key: "agenda:w1",
+        dismissed_at: "2026-12-29T12:00:00Z",
+        restored_at: null,
+      },
+      {
+        id: "d2",
+        enrollment_id: null,
+        pending_key: "questionario:q1",
+        dismissed_at: "2026-12-29T12:00:00Z",
+        restored_at: null,
+      },
+      {
+        id: "d3",
+        enrollment_id: "e1",
+        pending_key: "rise90",
+        dismissed_at: "2026-12-01T12:00:00Z",
+        restored_at: "2026-12-02T12:00:00Z",
+      },
+    ],
+  };
+  const [bia] = await loadPending(fakeAdmin(tables), { menteeId: "m1" }, NOW);
+  assert.deepEqual(bia.itens, []);
+  assert.deepEqual(
+    bia.dispensadas.map((d: { key: string; dispensaId: string; paraTodas: boolean }) => [
+      d.key,
+      d.dispensaId,
+      d.paraTodas,
+    ]),
+    [
+      ["agenda:w1", "d1", false],
+      ["questionario:q1", "d2", true],
+    ],
+  );
+  // Sem a tabela de dispensas (antes da migração), nada fica dispensado.
+  const [semTabela] = await loadPending(fakeAdmin(db()), { menteeId: "m1" }, NOW);
+  assert.deepEqual(
+    semTabela.itens.map((i: { key: string }) => i.key),
+    ["agenda:w1", "questionario:q1"],
+  );
+});
+
+test("não cobrar: só a equipe; 'de todas' só para aula, questionário e etapa; voltar não apaga", () => {
+  const backend = readFileSync("supabase/functions/rise-backend/index.ts", "utf8");
+  const fn = backend.slice(backend.indexOf("async function pendingDismissAction"));
+  const body = fn.slice(0, fn.indexOf("\nasync function "));
+  assert.match(body.slice(0, 200), /await requireStaff\(c\)/);
+  assert.match(body, /forAll && !SHARED_KINDS\.includes/);
+  assert.match(body, /restored_at: now/);
+  assert.doesNotMatch(body, /\.delete\(/);
+  const list = backend.slice(backend.indexOf('action === "listPendencias"'));
+  assert.match(list.slice(0, 300), /dispensadas: dispensadas\.length/);
+});

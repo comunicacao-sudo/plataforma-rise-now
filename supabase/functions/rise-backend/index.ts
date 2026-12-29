@@ -44,7 +44,7 @@ import {
 import { contentRequestAllowed } from "../_shared/content-access.ts";
 import { journeyProgressByEnrollment } from "../_shared/journey-progress.ts";
 import { listRise90Stale } from "../_shared/rise90-stale.ts";
-import { loadHistory, loadPending, loadTasks } from "../_shared/pending-load.ts";
+import { SHARED_KINDS, loadHistory, loadPending, loadTasks } from "../_shared/pending-load.ts";
 import { auditRow, writeAudit } from "../_shared/audit-entry.ts";
 import { publicErrorMessage, withAllowedOrigin } from "../_shared/http-guard.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.117.2";
@@ -179,6 +179,8 @@ const AUDIT_TEAM_ACTIONS = new Set([
   "enrollment_updated",
   "mentee_task_created",
   "mentee_task_removed",
+  "pending_dismissed",
+  "pending_restored",
 ]);
 const officialMentors = new Set([
   "camilaum@pamarisdigital.com",
@@ -548,9 +550,61 @@ async function menteeTaskAction(c: Context, action: string, d: any) {
   return { ok: true, jaFeita: false };
 }
 
+const PENDING_KEY_RE = /^(agenda|questionario|etapa|aula|tarefa):[0-9a-f-]{36}$|^rise90$/i;
+
+/**
+ * "Não cobrar" (Ana, 29/12): a equipe dispensa uma pendência só para a participante ou, para
+ * aula, questionário e etapa, para todas. "Voltar a cobrar" só preenche restored_at.
+ */
+async function pendingDismissAction(c: Context, action: string, d: any) {
+  await requireStaff(c);
+  const now = new Date().toISOString();
+  if (action === "restorePending") {
+    const id = String(d?.dismissalId ?? "");
+    if (!UUID_RE.test(id)) throw new Error("Dispensa inválida.");
+    const { data, error } = await c.admin
+      .from("pending_dismissals")
+      .update({ restored_at: now, restored_by: c.userId })
+      .eq("id", id)
+      .is("restored_at", null)
+      .select("enrollment_id, pending_key")
+      .maybeSingle();
+    if (error) throw new Error("Não foi possível voltar a cobrar agora.");
+    if (data)
+      await audit(c, "pending_restored", data.pending_key, {
+        enrollmentId: data.enrollment_id ?? undefined,
+        paraTodas: !data.enrollment_id,
+      });
+    return { ok: true };
+  }
+  const key = String(d?.key ?? "");
+  const enrollmentId = String(d?.enrollmentId ?? "");
+  const forAll = d?.paraTodas === true;
+  if (!PENDING_KEY_RE.test(key)) throw new Error("Pendência inválida.");
+  if (forAll && !SHARED_KINDS.includes(key.split(":")[0]))
+    throw new Error("Só aula, questionário e etapa podem ser dispensados para todas.");
+  if (!forAll && !UUID_RE.test(enrollmentId)) throw new Error("Escolha a participante.");
+  const { error } = await c.admin.from("pending_dismissals").insert({
+    enrollment_id: forAll ? null : enrollmentId,
+    pending_key: key,
+    dismissed_by: c.userId,
+  });
+  // Já dispensada (índice único das ativas): tudo certo, nada a fazer.
+  if (error && !/duplicate|unique/i.test(error.message))
+    throw new Error("Não foi possível dispensar agora.");
+  if (!error)
+    await audit(c, "pending_dismissed", key, {
+      enrollmentId: forAll ? undefined : enrollmentId,
+      paraTodas: forAll,
+    });
+  return { ok: true };
+}
+
 async function pendenciasAction(c: Context, action: string, d: any) {
   if (["createMenteeTask", "completeMenteeTask", "removeMenteeTask"].includes(action))
     return menteeTaskAction(c, action, d);
+  if (action === "dismissPending" || action === "restorePending")
+    return pendingDismissAction(c, action, d);
   if (action === "getMyPendencias") {
     const [mine] = await loadPending(c.admin, { menteeId: c.userId });
     return {
@@ -558,7 +612,13 @@ async function pendenciasAction(c: Context, action: string, d: any) {
     };
   }
   await requireStaff(c);
-  if (action === "listPendencias") return { mentoradas: await loadPending(c.admin) };
+  if (action === "listPendencias")
+    return {
+      mentoradas: (await loadPending(c.admin)).map(({ dispensadas, ...row }: any) => ({
+        ...row,
+        dispensadas: dispensadas.length,
+      })),
+    };
   const enrollmentId = typeof d?.enrollmentId === "string" ? d.enrollmentId : "";
   if (!/^[0-9a-f-]{36}$/i.test(enrollmentId)) throw new Error("Escolha a participante.");
   const [[pending], history, tasks] = await Promise.all([
@@ -566,7 +626,12 @@ async function pendenciasAction(c: Context, action: string, d: any) {
     loadHistory(c.admin, enrollmentId),
     loadTasks(c.admin, enrollmentId),
   ]);
-  return { itens: pending?.itens ?? [], historico: history, tarefas: tasks };
+  return {
+    itens: pending?.itens ?? [],
+    dispensadas: pending?.dispensadas ?? [],
+    historico: history,
+    tarefas: tasks,
+  };
 }
 
 async function getDirectory(c: Context) {
@@ -5539,6 +5604,8 @@ const groups = {
     "createMenteeTask",
     "completeMenteeTask",
     "removeMenteeTask",
+    "dismissPending",
+    "restorePending",
   ]),
   transcripts: new Set([
     "listMeetingTranscripts",
