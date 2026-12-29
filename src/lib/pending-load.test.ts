@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { loadHistory, loadPending } from "../../supabase/functions/_shared/pending-load.ts";
+import {
+  loadHistory,
+  loadPending,
+  loadTasks,
+} from "../../supabase/functions/_shared/pending-load.ts";
 
 type Row = Record<string, unknown>;
 
@@ -225,4 +229,94 @@ test("as ações de pendência: a lista geral e a ficha são da equipe; a mentor
   assert.match(body, /getMyPendencias[\s\S]*menteeId: c\.userId[\s\S]*responsavel === "mentorada"/);
   assert.ok(body.indexOf("await requireStaff(c)") < body.indexOf("listPendencias"));
   assert.ok(body.indexOf("await requireStaff(c)") < body.indexOf("loadHistory"));
+});
+
+test("tarefas combinadas: a vencida vira pendência e entra no histórico; removida some", async () => {
+  const tables = {
+    ...db(),
+    mentee_tasks: [
+      {
+        id: "t1",
+        enrollment_id: "e2",
+        title: "Enviar planilha",
+        due_date: "2026-12-20",
+        responsible: "mentorada",
+        done_at: null,
+        deleted_at: null,
+        created_at: "2026-12-15T12:00:00Z",
+      },
+      {
+        id: "t2",
+        enrollment_id: "e2",
+        title: "Removida",
+        due_date: "2026-12-01",
+        responsible: "mentorada",
+        done_at: null,
+        deleted_at: "2026-12-02T00:00:00Z",
+        created_at: "2026-11-30T12:00:00Z",
+      },
+      {
+        id: "t3",
+        enrollment_id: "e2",
+        title: "Feita",
+        due_date: "2026-12-01",
+        responsible: "mentorada",
+        done_at: "2026-12-05T12:00:00Z",
+        done_channel: "whatsapp",
+        deleted_at: null,
+        created_at: "2026-11-30T12:00:00Z",
+      },
+    ],
+  };
+  const [mine] = await loadPending(fakeAdmin(tables), { menteeId: "m2" }, NOW);
+  assert.deepEqual(
+    mine.itens.map((i: { key: string }) => i.key),
+    ["tarefa:t1"],
+  );
+  const history = await loadHistory(fakeAdmin(tables), "e2");
+  const texts = history.map((e: { texto: string; canal: string }) => `${e.texto} | ${e.canal}`);
+  assert.ok(texts.includes('Tarefa "Feita" feita | whatsapp'));
+  assert.ok(texts.includes('Tarefa combinada: "Enviar planilha" | equipe'));
+  assert.equal(
+    texts.some((t: string) => t.includes("Removida")),
+    false,
+  );
+  const tasks = await loadTasks(fakeAdmin(tables), "e2");
+  assert.deepEqual(
+    tasks.map((t: { id: string }) => t.id),
+    ["t1", "t3"],
+  );
+});
+
+test("sem a tabela de tarefas (antes da migração), as pendências seguem funcionando", async () => {
+  const admin = fakeAdmin(db());
+  const original = admin.from.bind(admin);
+  const broken = {
+    from(name: string) {
+      if (name !== "mentee_tasks") return original(name);
+      const q = {
+        select: () => q,
+        in: () => q,
+        is: () => q,
+        limit: () => q,
+        then: (ok: (v: unknown) => unknown) =>
+          Promise.resolve({ data: null, error: { message: "relation does not exist" } }).then(ok),
+      };
+      return q;
+    },
+  };
+  const rows = await loadPending(broken, {}, NOW);
+  assert.equal(rows.length, 2);
+});
+
+test("tarefas: criar e remover só a equipe; dar baixa a equipe ou a dona da tarefa", () => {
+  const backend = readFileSync("supabase/functions/rise-backend/index.ts", "utf8");
+  const fn = backend.slice(backend.indexOf("async function menteeTaskAction"));
+  const body = fn.slice(0, fn.indexOf("\nasync function "));
+  const create = body.slice(body.indexOf('action === "createMenteeTask"'));
+  assert.match(create.slice(0, 120), /await requireStaff\(c\)/);
+  assert.match(body, /removeMenteeTask[\s\S]{0,80}if \(!staff\) throw/);
+  assert.match(body, /mentee_id === c\.userId && task\.responsible === "mentorada"/);
+  assert.match(body, /if \(!staff && !own\) throw/);
+  assert.doesNotMatch(body, /\.delete\(/);
 });

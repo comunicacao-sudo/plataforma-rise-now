@@ -98,7 +98,7 @@ export async function loadPending(admin, scope = {}, now = Date.now()) {
   const ids = enrollments.map((e) => e.id);
   const steps = await stepsByEnrollment(admin, enrollments);
   const stepKeys = [...new Set([...steps.values()].flat().map((s) => s.stable_key))];
-  const [progress, windows, reservations, contents, responses, videos, goals, checkins] =
+  const [progress, windows, reservations, contents, responses, videos, goals, checkins, tasks] =
     await Promise.all([
       admin
         .from("journey_step_progress")
@@ -148,6 +148,12 @@ export async function loadPending(admin, scope = {}, now = Date.now()) {
         .in("enrollment_id", ids)
         .order("created_at", { ascending: false })
         .limit(MAX_ROWS),
+      admin
+        .from("mentee_tasks")
+        .select("id, enrollment_id, title, due_date, responsible, done_at")
+        .in("enrollment_id", ids)
+        .is("deleted_at", null)
+        .limit(MAX_ROWS),
     ]);
   const progressRows = must(progress, "o progresso da jornada");
   const windowRows = must(windows, "os períodos de 1:1");
@@ -157,6 +163,8 @@ export async function loadPending(admin, scope = {}, now = Date.now()) {
   const videoRows = must(videos, "o progresso das aulas");
   const goalRows = goals.error ? null : (goals.data ?? []);
   const checkinRows = checkins.error ? [] : (checkins.data ?? []);
+  // Sem a tabela de tarefas (migração da etapa 5 ainda não aplicada), segue sem tarefas.
+  const taskRows = tasks.error ? [] : (tasks.data ?? []);
 
   const meetingIds = [...new Set(reservationRows.map((r) => r.meeting_id).filter(Boolean))];
   const meetingStep = new Map(
@@ -229,7 +237,13 @@ export async function loadPending(admin, scope = {}, now = Date.now()) {
           .map((c) => ({ contentId: c.id, title: c.title, stepKey: c.step_key })),
         completedVideoIds: mine(videoRows).map((r) => r.content_id),
         rise90,
-        tasks: [],
+        tasks: mine(taskRows).map((t) => ({
+          id: t.id,
+          title: t.title,
+          dueDate: t.due_date ?? null,
+          doneAt: t.done_at ?? null,
+          responsible: t.responsible === "equipe" ? "equipe" : "mentorada",
+        })),
       },
       now,
     );
@@ -268,7 +282,7 @@ export async function loadHistory(admin, enrollmentId) {
     "a matrícula",
   );
   if (!enrollment || Array.isArray(enrollment)) return [];
-  const [progress, responses, videos, reservations, notifications] = await Promise.all([
+  const [progress, responses, videos, reservations, notifications, tasks] = await Promise.all([
     admin
       .from("journey_step_progress")
       .select("step_key, completed_at, confirmation_source")
@@ -295,12 +309,18 @@ export async function loadHistory(admin, enrollmentId) {
           .order("created_at", { ascending: false })
           .limit(HISTORY_LIMIT)
       : Promise.resolve({ data: [], error: null }),
+    admin
+      .from("mentee_tasks")
+      .select("title, created_at, done_at, done_channel")
+      .eq("enrollment_id", enrollmentId)
+      .is("deleted_at", null),
   ]);
   const progressRows = must(progress, "o progresso da jornada");
   const responseRows = must(responses, "as respostas dos questionários");
   const videoRows = must(videos, "o progresso das aulas");
   const reservationRows = must(reservations, "as reservas de 1:1");
   const notificationRows = notifications.error ? [] : (notifications.data ?? []);
+  const taskRows = tasks.error ? [] : (tasks.data ?? []);
 
   const stepKeys = progressRows.map((r) => r.step_key);
   const contentIds = [...responseRows, ...videoRows].map((r) => r.content_id);
@@ -389,6 +409,21 @@ export async function loadHistory(admin, enrollmentId) {
         canal,
       });
   }
+  for (const t of taskRows) {
+    events.push({
+      quando: t.created_at,
+      tipo: "tarefa",
+      texto: `Tarefa combinada: "${t.title}"`,
+      canal: "equipe",
+    });
+    if (t.done_at)
+      events.push({
+        quando: t.done_at,
+        tipo: "tarefa",
+        texto: `Tarefa "${t.title}" feita`,
+        canal: t.done_channel ?? "plataforma",
+      });
+  }
   for (const n of notificationRows)
     events.push({
       quando: n.sent_at ?? n.created_at,
@@ -400,6 +435,25 @@ export async function loadHistory(admin, enrollmentId) {
     .filter((e) => e.quando && Number.isFinite(Date.parse(e.quando)))
     .sort((a, b) => Date.parse(b.quando) - Date.parse(a.quando))
     .slice(0, HISTORY_LIMIT);
+}
+
+/** Tarefas combinadas da matrícula (abertas e feitas), para a ficha da equipe. */
+export async function loadTasks(admin, enrollmentId) {
+  const result = await admin
+    .from("mentee_tasks")
+    .select("id, title, due_date, responsible, done_at, done_channel, created_at")
+    .eq("enrollment_id", enrollmentId)
+    .is("deleted_at", null)
+    .order("created_at", { ascending: false });
+  if (result.error) return [];
+  return (result.data ?? []).map((t) => ({
+    id: t.id,
+    titulo: t.title,
+    prazo: t.due_date ?? null,
+    responsavel: t.responsible === "equipe" ? "equipe" : "mentorada",
+    feitaEm: t.done_at ?? null,
+    feitaPor: t.done_channel ?? null,
+  }));
 }
 
 /** Última atividade (para "sem movimento há N dias" na ficha). */

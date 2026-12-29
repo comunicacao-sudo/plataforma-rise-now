@@ -44,7 +44,7 @@ import {
 import { contentRequestAllowed } from "../_shared/content-access.ts";
 import { journeyProgressByEnrollment } from "../_shared/journey-progress.ts";
 import { listRise90Stale } from "../_shared/rise90-stale.ts";
-import { loadHistory, loadPending } from "../_shared/pending-load.ts";
+import { loadHistory, loadPending, loadTasks } from "../_shared/pending-load.ts";
 import { auditRow, writeAudit } from "../_shared/audit-entry.ts";
 import { publicErrorMessage, withAllowedOrigin } from "../_shared/http-guard.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.117.2";
@@ -174,7 +174,12 @@ async function audit(c: Context, action: string, target: string, payload: unknow
   const ok = await writeAudit(c.admin, auditRow(action, target, c.userId, payload, channel));
   if (!ok) console.error("[rise-backend] auditoria não gravada", action);
 }
-const AUDIT_TEAM_ACTIONS = new Set(["one_to_one_booked_for_mentee", "enrollment_updated"]);
+const AUDIT_TEAM_ACTIONS = new Set([
+  "one_to_one_booked_for_mentee",
+  "enrollment_updated",
+  "mentee_task_created",
+  "mentee_task_removed",
+]);
 const officialMentors = new Set([
   "camilaum@pamarisdigital.com",
   "comunicacao@pamarisdigital.com",
@@ -470,7 +475,82 @@ async function myWhatsAppConsent(c: Context, action: string, d: any = {}) {
  * - getMenteeFollowup: equipe; pendências e histórico de uma matrícula.
  * - getMyPendencias: a própria mentorada; só o que cabe a ela resolver.
  */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Tarefas combinadas no 1:1 (etapa 5). A equipe cria e remove; dar baixa pode a equipe ou a
+ * própria participante, só nas tarefas dela. Remover só preenche deleted_at.
+ */
+async function menteeTaskAction(c: Context, action: string, d: any) {
+  if (action === "createMenteeTask") {
+    await requireStaff(c);
+    const enrollmentId = String(d?.enrollmentId ?? "");
+    const title = String(d?.title ?? "").trim();
+    const dueDate = d?.dueDate ? String(d.dueDate) : null;
+    const responsible = d?.responsible === "equipe" ? "equipe" : "mentorada";
+    if (!UUID_RE.test(enrollmentId)) throw new Error("Escolha a participante.");
+    if (!title || title.length > 200) throw new Error("Escreva a tarefa (até 200 caracteres).");
+    if (dueDate && (!DATE_RE.test(dueDate) || Number.isNaN(Date.parse(dueDate))))
+      throw new Error("Prazo inválido.");
+    const { data, error } = await c.admin
+      .from("mentee_tasks")
+      .insert({
+        enrollment_id: enrollmentId,
+        title,
+        due_date: dueDate,
+        responsible,
+        created_by: c.userId,
+      })
+      .select("id")
+      .single();
+    if (error) throw new Error("Não foi possível criar a tarefa agora.");
+    await audit(c, "mentee_task_created", data.id, { enrollmentId, responsible });
+    return { id: data.id };
+  }
+  const taskId = String(d?.taskId ?? "");
+  if (!UUID_RE.test(taskId)) throw new Error("Tarefa inválida.");
+  const { data: task, error } = await c.admin
+    .from("mentee_tasks")
+    .select("id, enrollment_id, responsible, done_at, enrollment:enrollments(mentee_id)")
+    .eq("id", taskId)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (error) throw new Error("Não foi possível ler a tarefa.");
+  if (!task) throw new Error("Tarefa não encontrada.");
+  const staff = await isStaff(c);
+  if (action === "removeMenteeTask") {
+    if (!staff) throw new Error("Acesso restrito à administração RISE NOW.");
+    const removed = await c.admin
+      .from("mentee_tasks")
+      .update({ deleted_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+      .eq("id", taskId);
+    if (removed.error) throw new Error("Não foi possível remover a tarefa.");
+    await audit(c, "mentee_task_removed", taskId, { enrollmentId: task.enrollment_id });
+    return { ok: true };
+  }
+  const own = task.enrollment?.mentee_id === c.userId && task.responsible === "mentorada";
+  if (!staff && !own) throw new Error("Esta tarefa não é sua.");
+  if (task.done_at) return { ok: true, jaFeita: true };
+  const now = new Date().toISOString();
+  const done = await c.admin
+    .from("mentee_tasks")
+    .update({
+      done_at: now,
+      done_by: c.userId,
+      done_channel: staff && !own ? "equipe" : "plataforma",
+      updated_at: now,
+    })
+    .eq("id", taskId)
+    .is("done_at", null);
+  if (done.error) throw new Error("Não foi possível dar baixa na tarefa.");
+  await audit(c, "mentee_task_done", taskId, { enrollmentId: task.enrollment_id });
+  return { ok: true, jaFeita: false };
+}
+
 async function pendenciasAction(c: Context, action: string, d: any) {
+  if (["createMenteeTask", "completeMenteeTask", "removeMenteeTask"].includes(action))
+    return menteeTaskAction(c, action, d);
   if (action === "getMyPendencias") {
     const [mine] = await loadPending(c.admin, { menteeId: c.userId });
     return {
@@ -481,11 +561,12 @@ async function pendenciasAction(c: Context, action: string, d: any) {
   if (action === "listPendencias") return { mentoradas: await loadPending(c.admin) };
   const enrollmentId = typeof d?.enrollmentId === "string" ? d.enrollmentId : "";
   if (!/^[0-9a-f-]{36}$/i.test(enrollmentId)) throw new Error("Escolha a participante.");
-  const [[pending], history] = await Promise.all([
+  const [[pending], history, tasks] = await Promise.all([
     loadPending(c.admin, { ids: [enrollmentId] }),
     loadHistory(c.admin, enrollmentId),
+    loadTasks(c.admin, enrollmentId),
   ]);
-  return { itens: pending?.itens ?? [], historico: history };
+  return { itens: pending?.itens ?? [], historico: history, tarefas: tasks };
 }
 
 async function getDirectory(c: Context) {
@@ -5451,7 +5532,14 @@ const groups = {
     "saveWhatsAppGroup",
     "testWhatsAppAutomation",
   ]),
-  pendencias: new Set(["listPendencias", "getMenteeFollowup", "getMyPendencias"]),
+  pendencias: new Set([
+    "listPendencias",
+    "getMenteeFollowup",
+    "getMyPendencias",
+    "createMenteeTask",
+    "completeMenteeTask",
+    "removeMenteeTask",
+  ]),
   transcripts: new Set([
     "listMeetingTranscripts",
     "scanMeetingTranscriptsNow",
