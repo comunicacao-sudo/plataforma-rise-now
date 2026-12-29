@@ -24,9 +24,18 @@ export type MenteePending = {
 
 export type HistoryEvent = {
   quando: string;
-  tipo: "etapa" | "questionario" | "aula" | "agenda" | "whatsapp";
+  tipo: "etapa" | "questionario" | "aula" | "agenda" | "whatsapp" | "tarefa";
   texto: string;
   canal: "plataforma" | "equipe" | "whatsapp";
+};
+
+export type MenteeTask = {
+  id: string;
+  titulo: string;
+  prazo: string | null;
+  responsavel: "mentorada" | "equipe";
+  feitaEm: string | null;
+  feitaPor: "plataforma" | "whatsapp" | "equipe" | null;
 };
 
 export const listPendencias = createEdgeFunction<undefined, { mentoradas: MenteePending[] }>(
@@ -34,8 +43,24 @@ export const listPendencias = createEdgeFunction<undefined, { mentoradas: Mentee
 );
 export const getMenteeFollowup = createEdgeFunction<
   { enrollmentId: string },
-  { itens: PendingItem[]; historico: HistoryEvent[] }
+  { itens: PendingItem[]; historico: HistoryEvent[]; tarefas: MenteeTask[] }
 >("getMenteeFollowup");
+export const createMenteeTask = createEdgeFunction<
+  {
+    enrollmentId: string;
+    title: string;
+    dueDate: string | null;
+    responsible: "mentorada" | "equipe";
+  },
+  { id: string }
+>("createMenteeTask");
+export const completeMenteeTask = createEdgeFunction<
+  { taskId: string },
+  { ok: true; jaFeita: boolean }
+>("completeMenteeTask");
+export const removeMenteeTask = createEdgeFunction<{ taskId: string }, { ok: true }>(
+  "removeMenteeTask",
+);
 export const getMyPendencias = createEdgeFunction<undefined, { itens: PendingItem[] }>(
   "getMyPendencias",
 );

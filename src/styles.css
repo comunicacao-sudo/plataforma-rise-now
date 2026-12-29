@@ -15899,3 +15899,81 @@ button.pending-list__row:focus-visible {
     display: none;
   }
 }
+
+/* Tarefas combinadas no 1:1 (plano 2026-12-29, etapa 5). */
+.mentee-followup .mentee-tasks {
+  grid-column: 1 / -1;
+}
+.mentee-tasks__form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px 180px auto;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.mentee-tasks__form input,
+.mentee-tasks__form select {
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid var(--platform-line, rgba(215, 176, 122, 0.3));
+  border-radius: 10px;
+  color: var(--platform-text, #e8ded0);
+  background: transparent;
+  font: inherit;
+  font-size: 0.875rem;
+}
+.mentee-tasks__list {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.mentee-tasks__list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 0.875rem;
+}
+.mentee-tasks__list small {
+  display: block;
+  color: var(--platform-muted, #a7b8a8);
+  font-size: 0.75rem;
+}
+.mentee-tasks__remove {
+  border: 0;
+  color: var(--platform-muted, #a7b8a8);
+  background: transparent;
+  font: inherit;
+  font-size: 0.8125rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.mentee-tasks__done summary {
+  margin-bottom: 6px;
+  color: var(--platform-muted, #a7b8a8);
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+.pending-list__row--action {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
+.platform-shell[data-theme="light"] .mentee-tasks__list li {
+  background: rgba(30, 58, 47, 0.04);
+}
+@media (max-width: 760px) {
+  .mentee-tasks__form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 560px) {
+  .pending-list__row--action {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .pending-list__row--action > button {
+    grid-column: 1 / -1;
+  }
+}

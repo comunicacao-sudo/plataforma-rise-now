@@ -1,7 +1,12 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { userErrorMessage } from "@/lib/user-error";
 import {
+  completeMenteeTask,
+  createMenteeTask,
+  removeMenteeTask,
+  type MenteeTask,
   getMenteeFollowup,
   getMyPendencias,
   listPendencias,
@@ -39,10 +44,13 @@ export function PendingList({
   itens,
   showOwner = false,
   onOpen,
+  actionFor,
 }: {
   itens: PendingItem[];
   showOwner?: boolean;
   onOpen?: (item: PendingItem) => void;
+  /** Botão próprio do item (ex.: "Marcar como feita"); o item com botão não abre ao tocar. */
+  actionFor?: (item: PendingItem) => ReactNode;
 }) {
   return (
     <ul className="pending-list">
@@ -61,9 +69,15 @@ export function PendingList({
             <small className="pending-list__late">{lateLabel(item)}</small>
           </>
         );
+        const action = actionFor?.(item) ?? null;
         return (
           <li key={item.key}>
-            {onOpen ? (
+            {action ? (
+              <div className="pending-list__row pending-list__row--action">
+                {body}
+                {action}
+              </div>
+            ) : onOpen ? (
               <button type="button" className="pending-list__row" onClick={() => onOpen(item)}>
                 {body}
                 <ChevronRight size={16} aria-hidden="true" />
@@ -193,6 +207,139 @@ function when(iso: string) {
   });
 }
 
+const brDate = (date: string) => `${date.slice(8, 10)}/${date.slice(5, 7)}/${date.slice(2, 4)}`;
+
+/** Ficha → "Tarefas combinadas": a equipe cria, dá baixa e remove (etapa 5). */
+function MenteeTasks({ enrollmentId, tarefas }: { enrollmentId: string; tarefas: MenteeTask[] }) {
+  const qc = useQueryClient();
+  const [title, setTitle] = useState("");
+  const [dueDate, setDueDate] = useState("");
+  const [responsible, setResponsible] = useState<"mentorada" | "equipe">("mentorada");
+  const [error, setError] = useState<string | null>(null);
+  const refresh = () => qc.invalidateQueries({ queryKey: ["pendencias"] });
+  const create = useMutation({
+    mutationFn: () =>
+      createMenteeTask({
+        data: { enrollmentId, title: title.trim(), dueDate: dueDate || null, responsible },
+      }),
+    onSuccess: () => {
+      setTitle("");
+      setDueDate("");
+      setError(null);
+      void refresh();
+    },
+    onError: (e) => setError(userErrorMessage(e, "Não foi possível salvar agora. Tente de novo.")),
+  });
+  const complete = useMutation({
+    mutationFn: (taskId: string) => completeMenteeTask({ data: { taskId } }),
+    onSuccess: () => void refresh(),
+    onError: (e) => setError(userErrorMessage(e, "Não foi possível salvar agora. Tente de novo.")),
+  });
+  const remove = useMutation({
+    mutationFn: (taskId: string) => removeMenteeTask({ data: { taskId } }),
+    onSuccess: () => void refresh(),
+    onError: (e) => setError(userErrorMessage(e, "Não foi possível salvar agora. Tente de novo.")),
+  });
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (title.trim()) create.mutate();
+  }
+  const open = tarefas.filter((t) => !t.feitaEm);
+  const done = tarefas.filter((t) => t.feitaEm);
+  return (
+    <section className="mentee-tasks" aria-labelledby="followup-tasks">
+      <h3 id="followup-tasks">Tarefas combinadas</h3>
+      <form className="mentee-tasks__form" onSubmit={submit}>
+        <input
+          type="text"
+          value={title}
+          maxLength={200}
+          placeholder="O que ficou combinado no 1:1"
+          aria-label="Tarefa"
+          onChange={(event) => setTitle(event.target.value)}
+        />
+        <input
+          type="date"
+          value={dueDate}
+          aria-label="Prazo"
+          onChange={(event) => setDueDate(event.target.value)}
+        />
+        <select
+          value={responsible}
+          aria-label="Quem faz"
+          onChange={(event) => setResponsible(event.target.value as "mentorada" | "equipe")}
+        >
+          <option value="mentorada">A participante faz</option>
+          <option value="equipe">A equipe faz</option>
+        </select>
+        <button
+          type="submit"
+          className="button button--primary"
+          disabled={!title.trim() || create.isPending}
+        >
+          {create.isPending ? "Salvando…" : "Adicionar"}
+        </button>
+      </form>
+      {error ? (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {open.length ? (
+        <ul className="mentee-tasks__list">
+          {open.map((t) => (
+            <li key={t.id}>
+              <span>
+                {t.titulo}
+                <small>
+                  {t.responsavel === "equipe" ? "equipe" : "participante"}
+                  {t.prazo ? ` · prazo ${brDate(t.prazo)}` : ""}
+                </small>
+              </span>
+              <button
+                type="button"
+                className="button button--glass"
+                disabled={complete.isPending}
+                onClick={() => complete.mutate(t.id)}
+              >
+                Feita
+              </button>
+              <button
+                type="button"
+                className="mentee-tasks__remove"
+                disabled={remove.isPending}
+                onClick={() => remove.mutate(t.id)}
+                aria-label={`Remover a tarefa ${t.titulo}`}
+              >
+                Remover
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="ops-empty">Nenhuma tarefa em aberto.</p>
+      )}
+      {done.length ? (
+        <details className="mentee-tasks__done">
+          <summary>
+            {done.length === 1 ? "1 tarefa feita" : `${done.length} tarefas feitas`}
+          </summary>
+          <ul className="mentee-tasks__list">
+            {done.map((t) => (
+              <li key={t.id}>
+                <span>
+                  {t.titulo}
+                  <small>feita em {t.feitaEm ? brDate(t.feitaEm.slice(0, 10)) : ""}</small>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+    </section>
+  );
+}
+
 /** Perfil da participante → "Pendências e histórico". */
 export function MenteeFollowup({ enrollmentId }: { enrollmentId: string }) {
   const query = useQuery({
@@ -202,9 +349,10 @@ export function MenteeFollowup({ enrollmentId }: { enrollmentId: string }) {
   if (query.isPending) return <p className="ops-empty">Carregando…</p>;
   if (query.isError)
     return <p className="ops-empty">Não foi possível carregar as pendências e o histórico.</p>;
-  const { itens, historico } = query.data;
+  const { itens, historico, tarefas } = query.data;
   return (
     <div className="mentee-followup">
+      <MenteeTasks enrollmentId={enrollmentId} tarefas={tarefas ?? []} />
       <section aria-labelledby="followup-pending">
         <h3 id="followup-pending">Pendente</h3>
         {itens.length ? (
@@ -248,6 +396,11 @@ export function MyPendencias({
     queryFn: () => getMyPendencias(),
     staleTime: 60_000,
   });
+  const qc = useQueryClient();
+  const complete = useMutation({
+    mutationFn: (taskId: string) => completeMenteeTask({ data: { taskId } }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["pendencias"] }),
+  });
   const itens = query.data?.itens ?? [];
   if (!itens.length) return null;
   const open = (item: PendingItem) => {
@@ -263,7 +416,27 @@ export function MyPendencias({
           <p>O que ainda falta na sua jornada. Toque para resolver.</p>
         </div>
       </div>
-      <PendingList itens={itens} onOpen={open} />
+      <PendingList
+        itens={itens}
+        onOpen={open}
+        actionFor={(item) =>
+          item.tipo === "tarefa" ? (
+            <button
+              type="button"
+              className="button button--glass"
+              disabled={complete.isPending}
+              onClick={() => complete.mutate(item.key.slice("tarefa:".length))}
+            >
+              Marcar como feita
+            </button>
+          ) : null
+        }
+      />
+      {complete.isError ? (
+        <p className="form-error" role="alert">
+          {userErrorMessage(complete.error, "Não foi possível marcar agora. Tente de novo.")}
+        </p>
+      ) : null}
     </section>
   );
 }
