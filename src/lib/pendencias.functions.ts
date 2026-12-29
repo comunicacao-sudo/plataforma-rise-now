@@ -20,6 +20,14 @@ export type MenteePending = {
   menteeId: string;
   nome: string;
   itens: PendingItem[];
+  /** Quantas pendências desta participante a equipe decidiu não cobrar. */
+  dispensadas: number;
+};
+
+export type DismissedItem = PendingItem & {
+  dispensaId: string;
+  paraTodas: boolean;
+  dispensadaEm: string;
 };
 
 export type HistoryEvent = {
@@ -43,7 +51,12 @@ export const listPendencias = createEdgeFunction<undefined, { mentoradas: Mentee
 );
 export const getMenteeFollowup = createEdgeFunction<
   { enrollmentId: string },
-  { itens: PendingItem[]; historico: HistoryEvent[]; tarefas: MenteeTask[] }
+  {
+    itens: PendingItem[];
+    dispensadas: DismissedItem[];
+    historico: HistoryEvent[];
+    tarefas: MenteeTask[];
+  }
 >("getMenteeFollowup");
 export const createMenteeTask = createEdgeFunction<
   {
@@ -58,6 +71,13 @@ export const completeMenteeTask = createEdgeFunction<
   { taskId: string },
   { ok: true; jaFeita: boolean }
 >("completeMenteeTask");
+export const dismissPending = createEdgeFunction<
+  { enrollmentId: string; key: string; paraTodas: boolean },
+  { ok: true }
+>("dismissPending");
+export const restorePending = createEdgeFunction<{ dismissalId: string }, { ok: true }>(
+  "restorePending",
+);
 export const removeMenteeTask = createEdgeFunction<{ taskId: string }, { ok: true }>(
   "removeMenteeTask",
 );

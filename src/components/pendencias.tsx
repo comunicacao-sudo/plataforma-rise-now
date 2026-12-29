@@ -5,6 +5,9 @@ import { userErrorMessage } from "@/lib/user-error";
 import {
   completeMenteeTask,
   createMenteeTask,
+  dismissPending,
+  restorePending,
+  type DismissedItem,
   removeMenteeTask,
   type MenteeTask,
   getMenteeFollowup,
@@ -36,7 +39,7 @@ const CHANNEL_LABEL: Record<HistoryEvent["canal"], string> = {
 };
 
 function lateLabel(item: PendingItem) {
-  if (item.atrasoDias <= 0) return item.prazo ? "no prazo" : "agora";
+  if (item.atrasoDias <= 0) return item.prazo ? "no prazo" : item.desde ? "agora" : "sem data";
   return item.atrasoDias === 1 ? "há 1 dia" : `há ${item.atrasoDias} dias`;
 }
 
@@ -89,6 +92,61 @@ export function PendingList({
         );
       })}
     </ul>
+  );
+}
+
+const SHARED_KINDS: PendingKind[] = ["questionario", "aula", "etapa"];
+
+/**
+ * "Não cobrar" (Ana, 29/12): dispensa só para esta participante ou, para aula, questionário e
+ * etapa, para todas. A pendência some das listas e da cobrança; dá para voltar a cobrar na ficha.
+ */
+function DismissControl({ item, nome }: { item: PendingItem; nome: string }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const dismiss = useMutation({
+    mutationFn: (paraTodas: boolean) =>
+      dismissPending({ data: { enrollmentId: item.enrollmentId, key: item.key, paraTodas } }),
+    onSuccess: () => {
+      setOpen(false);
+      void qc.invalidateQueries({ queryKey: ["pendencias"] });
+    },
+  });
+  if (!open)
+    return (
+      <button type="button" className="pending-dismiss" onClick={() => setOpen(true)}>
+        Não cobrar
+      </button>
+    );
+  return (
+    <span className="pending-dismiss__choices" role="group" aria-label="Não cobrar esta pendência">
+      <button
+        type="button"
+        className="button button--glass"
+        disabled={dismiss.isPending}
+        onClick={() => dismiss.mutate(false)}
+      >
+        Só de {nome.split(" ")[0]}
+      </button>
+      {SHARED_KINDS.includes(item.tipo) ? (
+        <button
+          type="button"
+          className="button button--glass"
+          disabled={dismiss.isPending}
+          onClick={() => dismiss.mutate(true)}
+        >
+          De todas
+        </button>
+      ) : null}
+      <button type="button" className="pending-dismiss" onClick={() => setOpen(false)}>
+        Cancelar
+      </button>
+      {dismiss.isError ? (
+        <small className="form-error" role="alert">
+          {userErrorMessage(dismiss.error, "Não foi possível dispensar agora.")}
+        </small>
+      ) : null}
+    </span>
   );
 }
 
@@ -183,7 +241,11 @@ export function StaffPendingQueue({
               </span>
               <ChevronRight size={16} aria-hidden="true" />
             </button>
-            <PendingList itens={row.itens.slice(0, 4)} showOwner />
+            <PendingList
+              itens={row.itens.slice(0, 4)}
+              showOwner
+              actionFor={(item) => <DismissControl item={item} nome={row.nome} />}
+            />
             {row.itens.length > 4 ? (
               <small className="pending-queue__more">
                 e mais {row.itens.length - 4} na ficha da participante
@@ -340,8 +402,50 @@ function MenteeTasks({ enrollmentId, tarefas }: { enrollmentId: string; tarefas:
   );
 }
 
+/** Ficha → "Dispensadas": o que a equipe decidiu não cobrar, com "Voltar a cobrar". */
+function DismissedList({ itens }: { itens: DismissedItem[] }) {
+  const qc = useQueryClient();
+  const restore = useMutation({
+    mutationFn: (dismissalId: string) => restorePending({ data: { dismissalId } }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["pendencias"] }),
+  });
+  if (!itens.length) return null;
+  return (
+    <details className="pending-dismissed">
+      <summary>
+        {itens.length === 1 ? "1 pendência dispensada" : `${itens.length} pendências dispensadas`}
+      </summary>
+      <PendingList
+        itens={itens}
+        actionFor={(item) => {
+          const d = item as DismissedItem;
+          return (
+            <span className="pending-dismissed__actions">
+              {d.paraTodas ? <small>para todas</small> : null}
+              <button
+                type="button"
+                className="pending-dismiss"
+                disabled={restore.isPending}
+                onClick={() => restore.mutate(d.dispensaId)}
+              >
+                Voltar a cobrar{d.paraTodas ? " (de todas)" : ""}
+              </button>
+            </span>
+          );
+        }}
+      />
+    </details>
+  );
+}
+
 /** Perfil da participante → "Pendências e histórico". */
-export function MenteeFollowup({ enrollmentId }: { enrollmentId: string }) {
+export function MenteeFollowup({
+  enrollmentId,
+  nome = "",
+}: {
+  enrollmentId: string;
+  nome?: string;
+}) {
   const query = useQuery({
     queryKey: ["pendencias", "ficha", enrollmentId],
     queryFn: () => getMenteeFollowup({ data: { enrollmentId } }),
@@ -349,17 +453,22 @@ export function MenteeFollowup({ enrollmentId }: { enrollmentId: string }) {
   if (query.isPending) return <p className="ops-empty">Carregando…</p>;
   if (query.isError)
     return <p className="ops-empty">Não foi possível carregar as pendências e o histórico.</p>;
-  const { itens, historico, tarefas } = query.data;
+  const { itens, historico, tarefas, dispensadas } = query.data;
   return (
     <div className="mentee-followup">
       <MenteeTasks enrollmentId={enrollmentId} tarefas={tarefas ?? []} />
       <section aria-labelledby="followup-pending">
         <h3 id="followup-pending">Pendente</h3>
         {itens.length ? (
-          <PendingList itens={itens} showOwner />
+          <PendingList
+            itens={itens}
+            showOwner
+            actionFor={(item) => <DismissControl item={item} nome={nome} />}
+          />
         ) : (
           <p className="ops-empty">Nada pendente. Tudo em dia.</p>
         )}
+        <DismissedList itens={dispensadas ?? []} />
       </section>
       <section aria-labelledby="followup-history">
         <h3 id="followup-history">Feito e histórico</h3>

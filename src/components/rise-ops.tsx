@@ -1989,7 +1989,9 @@ function MenteeProfilePage({
               hideTabs
             />
           ) : null}
-          {tab === "pendencias" ? <MenteeFollowup enrollmentId={enrollment.id} /> : null}
+          {tab === "pendencias" ? (
+            <MenteeFollowup enrollmentId={enrollment.id} nome={enrollment.name} />
+          ) : null}
           {tab === "rise90" ? (
             <Rise90StaffContent enrollmentId={enrollment.id} name={enrollment.name} />
           ) : null}

@@ -15977,3 +15977,48 @@ button.pending-list__row:focus-visible {
     grid-column: 1 / -1;
   }
 }
+
+/* "Não cobrar" e pendências dispensadas (Ana, 29/12). */
+.pending-dismiss {
+  padding: 4px 6px;
+  border: 0;
+  color: var(--platform-muted, #a7b8a8);
+  background: transparent;
+  font: inherit;
+  font-size: 0.8125rem;
+  text-decoration: underline;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.pending-dismiss:hover,
+.pending-dismiss:focus-visible {
+  color: var(--platform-accent, #d7b07a);
+}
+.pending-dismiss__choices,
+.pending-dismissed__actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.pending-dismiss__choices .button {
+  min-height: 32px;
+  padding: 4px 12px;
+  font-size: 0.8125rem;
+}
+.pending-dismissed {
+  margin-top: 12px;
+}
+.pending-dismissed summary {
+  margin-bottom: 8px;
+  color: var(--platform-muted, #a7b8a8);
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+.pending-dismissed .pending-list__row {
+  opacity: 0.75;
+}
+.pending-dismissed__actions small {
+  color: var(--platform-muted, #a7b8a8);
+}

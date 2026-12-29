@@ -133,6 +133,25 @@ test("a etapa com questionário não aparece duas vezes para a mentorada", () =>
   );
 });
 
+test("atividade dentro de aula é opcional e nunca vira pendência (Ana, 29/12)", () => {
+  const steps = [
+    step("aula", { format: "recorded_class" }),
+    step("vivo", { format: "live_group" }),
+    step("quest", { format: "questionnaire", completionRule: "final_submission" }),
+  ];
+  const questionnaires = [
+    { contentId: "a1", title: "Atividade", stepKey: "aula" },
+    { contentId: "a2", title: "Atividade ao vivo", stepKey: "vivo" },
+    { contentId: "q1", title: "Perfil", stepKey: "quest" },
+  ];
+  const videos = [{ contentId: "v1", title: "Aula 1", stepKey: "aula" }];
+  assert.deepEqual(keys(base({ steps, questionnaires, videos })).sort(), [
+    "aula:v1",
+    "etapa:vivo",
+    "questionario:q1",
+  ]);
+});
+
 test("aula não assistida de etapa liberada; assistida ou etapa concluída, não", () => {
   const steps = [step("s1")];
   const videos = [

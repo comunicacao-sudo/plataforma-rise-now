@@ -45,7 +45,15 @@ export type PendingStep = {
   scheduledAt: string | null;
   /** player_ended | final_submission | mentor_confirmation */
   completionRule: string;
+  /** recorded_class | live_group | questionnaire | individual_1_1 | cohort_onboarding */
+  format?: string | null;
 };
+
+/**
+ * Questionário dentro de aula é atividade opcional: cada uma faz se quiser e ele nunca vira
+ * pendência (Ana, 29/12). O questionário que é a própria etapa continua cobrado.
+ */
+export const ACTIVITY_STEP_FORMATS = new Set(["recorded_class", "live_group"]);
 
 export type PendingInput = {
   enrollment: {
@@ -163,6 +171,7 @@ export function pendingItems(input: PendingInput, now = Date.now()): PendingItem
   for (const q of input.questionnaires) {
     const step = stepByKey.get(q.stepKey);
     if (!step || !releasedKeys.has(q.stepKey) || submitted.has(q.contentId)) continue;
+    if (step.format && ACTIVITY_STEP_FORMATS.has(step.format)) continue;
     const since = stepSince(step, e.journeyStartsOn);
     add({
       key: `questionario:${q.contentId}`,
@@ -197,7 +206,10 @@ export function pendingItems(input: PendingInput, now = Date.now()): PendingItem
 
   // Etapa obrigatória liberada e não concluída. A que depende da mentora é da equipe.
   const coveredByOthers = new Set([
-    ...input.questionnaires.map((q) => q.stepKey),
+    // Atividade opcional não cobre a etapa: sem vídeo, a etapa de aula continua aparecendo.
+    ...input.questionnaires
+      .map((q) => q.stepKey)
+      .filter((k) => !ACTIVITY_STEP_FORMATS.has(stepByKey.get(k)?.format ?? "")),
     ...input.videos.map((v) => v.stepKey),
     ...input.windows.map((w) => w.stepKey).filter((k): k is string => !!k),
   ]);
