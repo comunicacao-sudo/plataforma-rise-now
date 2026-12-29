@@ -8,9 +8,12 @@ import {
   askAssistant,
   assistantInstructions,
   cleanConversation,
+  currentEnrollment,
   enforceRules,
   lockedSteps,
   openAIResponder,
+  saidYes,
+  todayInBrasilia,
 } from "../../supabase/functions/_shared/assistant-core.ts";
 
 type Row = Record<string, unknown>;
@@ -117,6 +120,7 @@ test("sim para um horário fora da lista de livres não confirma", () => {
       acao: { tipo: "marcar", inicio: "2026-12-29T19:00:00Z", reservaId: null, confirmado: true },
     }),
     facts,
+    "Sim, pode",
   );
   assert.equal(r.acao.confirmado, false);
   assert.match(r.travas.join(), /fora da lista/);
@@ -129,6 +133,7 @@ test("sim para um horário livre fica confirmado, e a resposta nunca diz 'marcad
       acao: { tipo: "marcar", inicio: FREE, reservaId: null, confirmado: true },
     }),
     facts,
+    "Sim, pode",
   );
   assert.equal(r.acao.confirmado, true);
   assert.doesNotMatch(r.resposta, /marcado/i);
@@ -139,12 +144,14 @@ test("cancelar reserva de outra pessoa ou fora do prazo é travado", () => {
   const other = enforceRules(
     out({ acao: { tipo: "cancelar", inicio: null, reservaId: "x9", confirmado: true } }),
     facts,
+    "sim",
   );
   assert.equal(other.acao.confirmado, false);
   assert.equal(other.acao.reservaId, null);
   const late = enforceRules(
     out({ acao: { tipo: "cancelar", inicio: null, reservaId: "r2", confirmado: true } }),
     facts,
+    "sim",
   );
   assert.equal(late.precisaAna, true);
   assert.equal(late.acao.tipo, "nenhuma");
@@ -294,4 +301,111 @@ test("etapas bloqueadas: mesma regra de Minha jornada, com 'Libera em', previsã
     ],
   );
   assert.deepEqual(await lockedSteps(fakeAdmin({}), "m1", NOW), []);
+});
+
+// Correções de 29/12 (party de pendências, achados do Quinn).
+
+test("o 'sim' é conferido no código: sem sim na última mensagem, nada fica confirmado", () => {
+  const confirmed = out({
+    acao: { tipo: "marcar", inicio: FREE, reservaId: null, confirmado: true },
+  });
+  for (const last of [
+    "",
+    "Marca o 1:1 dela no primeiro horário",
+    "Não, prefiro outro horário",
+    "Espera, vou ver",
+  ]) {
+    const r = enforceRules(confirmed, facts, last);
+    assert.equal(r.acao.confirmado, false, last);
+    assert.match(r.travas.join(), /não disse sim/);
+  }
+  assert.equal(enforceRules(confirmed, facts, "Sim, pode marcar").acao.confirmado, true);
+  assert.equal(enforceRules(confirmed, facts, "pode 👍").acao.confirmado, true);
+});
+
+test("o que conta como sim", () => {
+  for (const yes of [
+    "sim",
+    "Sim!",
+    "pode",
+    "ok",
+    "Pode ser, obrigada",
+    "fechado",
+    "Perfeito",
+    "isso mesmo",
+    "👍",
+  ])
+    assert.equal(saidYes(yes), true, yes);
+  for (const no of [
+    "",
+    "não",
+    "Nao posso",
+    "nunca",
+    "quais horários tem?",
+    "melhor outro dia",
+    "sim, mas não nesse",
+  ])
+    assert.equal(saidYes(no), false, no);
+});
+
+test("a IA não diz que a agenda mudou quando nada foi feito", () => {
+  const semAcao = enforceRules(
+    out({
+      resposta: "Pronto, seu 1:1 foi agendado para terça!",
+      acao: { tipo: "nenhuma", inicio: null, reservaId: null, confirmado: false },
+    }),
+    facts,
+    "quero marcar",
+  );
+  assert.equal(semAcao.resposta, HANDOFF_TEXT);
+  assert.equal(semAcao.precisaAna, true);
+  const semSim = enforceRules(
+    out({ resposta: "Já está confirmado para terça às 15h." }),
+    facts,
+    "terça",
+  );
+  assert.equal(semSim.resposta, HANDOFF_TEXT);
+  assert.equal(semSim.acao.tipo, "nenhuma");
+});
+
+test("perguntas e consultas com essas palavras passam normalmente", () => {
+  const pergunta = enforceRules(
+    out({ resposta: "Quer que fique agendado para terça às 15h?" }),
+    facts,
+    "quero",
+  );
+  assert.equal(pergunta.resposta, "Quer que fique agendado para terça às 15h?");
+  assert.equal(pergunta.precisaAna, false);
+  const consulta = enforceRules(
+    out({
+      resposta: "Seu 1:1 está marcado para terça, 29/12, às 9h.",
+      intencao: "agenda_ver",
+      acao: { tipo: "nenhuma", inicio: null, reservaId: null, confirmado: false },
+    }),
+    facts,
+    "tenho 1:1 marcado?",
+  );
+  assert.equal(consulta.resposta, "Seu 1:1 está marcado para terça, 29/12, às 9h.");
+});
+
+test("'hoje' é o dia de Brasília: 23h30 do dia 29 ainda é dia 29", () => {
+  assert.equal(todayInBrasilia(Date.parse("2026-12-30T02:30:00Z")), "2026-12-29");
+  assert.equal(todayInBrasilia(Date.parse("2026-12-30T03:00:00Z")), "2026-12-30");
+});
+
+test("matrícula vigente: uma regra só, ignora a desativada", async () => {
+  const admin = fakeAdmin({
+    enrollments: [
+      { id: "old", mentee_id: "m1", status: "desativada" },
+      { id: "e2", mentee_id: "m1", status: "pausada" },
+    ],
+  });
+  assert.equal((await currentEnrollment(admin, "m1"))?.id, "e2");
+  assert.equal(await currentEnrollment(admin, "ninguem"), null);
+});
+
+test("a central não derruba a agenda quando há duas matrículas ativas", () => {
+  const src = readFileSync("supabase/functions/_shared/central-agenda.ts", "utf8");
+  const fn = src.slice(src.indexOf("async function bookingEnrollmentOf"));
+  assert.match(fn.slice(0, 700), /\.limit\(1\)\s*\.maybeSingle\(\)/);
 });
