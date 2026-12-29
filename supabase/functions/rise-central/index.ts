@@ -7,6 +7,7 @@
  * Decisões: party de 23/12 (questionário) e pedido da Ana de 28/12 (1:1 marcado pela central).
  */
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { auditRow, writeAudit } from "../_shared/audit-entry.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.117.2";
 import { CentralError, handleCentral } from "../_shared/central-questionnaire.ts";
 import { handleAgenda } from "../_shared/central-agenda.ts";
@@ -34,10 +35,9 @@ const agendaDeps = () => ({
   googleFetch,
   googleBusy,
   audit: async (action: string, target: string, actorId: string, payload: unknown) => {
-    const { error } = await admin
-      .from("audit_log")
-      .insert({ actor_id: actorId, action, target, payload });
-    if (error) console.error("[rise-central] audit", action, error.message);
+    // Tudo o que passa pela central veio do WhatsApp.
+    const ok = await writeAudit(admin, auditRow(action, target, actorId, payload, "whatsapp"));
+    if (!ok) console.error("[rise-central] auditoria não gravada", action);
   },
 });
 
