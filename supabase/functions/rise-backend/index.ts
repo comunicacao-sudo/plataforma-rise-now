@@ -44,6 +44,7 @@ import {
 import { contentRequestAllowed } from "../_shared/content-access.ts";
 import { journeyProgressByEnrollment } from "../_shared/journey-progress.ts";
 import { listRise90Stale } from "../_shared/rise90-stale.ts";
+import { loadHistory, loadPending } from "../_shared/pending-load.ts";
 import { publicErrorMessage, withAllowedOrigin } from "../_shared/http-guard.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.117.2";
 import {
@@ -456,6 +457,30 @@ async function myWhatsAppConsent(c: Context, action: string, d: any = {}) {
     .eq("user_id", c.userId);
   if (update.error) throw failure;
   return { authorized: false, recordedAt: now };
+}
+
+/**
+ * Pendências e histórico (plano 2026-12-29-pendencias-rastreio-disparo-rise, etapa 3). Só leitura.
+ * - listPendencias: equipe; todas as mentoradas ativas com o que está pendente.
+ * - getMenteeFollowup: equipe; pendências e histórico de uma matrícula.
+ * - getMyPendencias: a própria mentorada; só o que cabe a ela resolver.
+ */
+async function pendenciasAction(c: Context, action: string, d: any) {
+  if (action === "getMyPendencias") {
+    const [mine] = await loadPending(c.admin, { menteeId: c.userId });
+    return {
+      itens: (mine?.itens ?? []).filter((item: any) => item.responsavel === "mentorada"),
+    };
+  }
+  await requireStaff(c);
+  if (action === "listPendencias") return { mentoradas: await loadPending(c.admin) };
+  const enrollmentId = typeof d?.enrollmentId === "string" ? d.enrollmentId : "";
+  if (!/^[0-9a-f-]{36}$/i.test(enrollmentId)) throw new Error("Escolha a participante.");
+  const [[pending], history] = await Promise.all([
+    loadPending(c.admin, { ids: [enrollmentId] }),
+    loadHistory(c.admin, enrollmentId),
+  ]);
+  return { itens: pending?.itens ?? [], historico: history };
 }
 
 async function getDirectory(c: Context) {
@@ -5421,6 +5446,7 @@ const groups = {
     "saveWhatsAppGroup",
     "testWhatsAppAutomation",
   ]),
+  pendencias: new Set(["listPendencias", "getMenteeFollowup", "getMyPendencias"]),
   transcripts: new Set([
     "listMeetingTranscripts",
     "scanMeetingTranscriptsNow",
@@ -5477,6 +5503,7 @@ async function handleRequest(request: Request): Promise<Response> {
     else if (groups.content.has(action)) result = await contentAction(c, action, d);
     else if (groups.assessment.has(action)) result = await assessmentAction(c, action, d);
     else if (groups.google.has(action)) result = await googleAction(c, action, d);
+    else if (groups.pendencias.has(action)) result = await pendenciasAction(c, action, d);
     else if (groups.whatsapp.has(action)) result = await whatsappAction(c, action, d);
     else if (groups.automation.has(action)) result = await automationAction(c, action, d);
     else if (groups.transcripts.has(action)) result = await transcriptAction(c, action, d);

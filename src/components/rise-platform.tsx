@@ -143,6 +143,7 @@ import {
   type RiseTheme,
 } from "@/lib/theme";
 import { LegalFooterLinks } from "@/components/rise-legal";
+import { MyPendencias } from "@/components/pendencias";
 
 type Role = AppRole;
 type View =
@@ -972,6 +973,11 @@ function HomeView({
           trail.phases.find((phase) => phase.month === trail.currentMonth)?.deliverable ?? null
         }
         enrollmentId={trail.enrollmentId}
+        onRise90={() => onView("rise90")}
+      />
+      <MyPendencias
+        onAgenda={() => onView("agenda")}
+        onJourney={() => onView("jornada")}
         onRise90={() => onView("rise90")}
       />
       <div className="dashboard-body">
