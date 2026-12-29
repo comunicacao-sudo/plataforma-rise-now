@@ -96,6 +96,9 @@ async function bookingEnrollmentOf(admin, userId) {
     )
     .eq("mentee_id", userId)
     .eq("status", "ativa")
+    // Duas matrículas ativas faziam o maybeSingle falhar e a agenda sumir: vale a mais recente.
+    .order("created_at", { ascending: false })
+    .limit(1)
     .maybeSingle();
   if (error) throw new Error(error.message);
   if (!data)

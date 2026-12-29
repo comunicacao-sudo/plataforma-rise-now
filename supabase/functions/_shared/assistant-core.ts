@@ -114,14 +114,7 @@ function shortDate(iso) {
  */
 export async function lockedSteps(admin, userId, now = Date.now()) {
   try {
-    const { data: enrollment } = await admin
-      .from("enrollments")
-      .select("id, program_id, cohort_id, current_month")
-      .eq("mentee_id", userId)
-      .neq("status", "desativada")
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    const enrollment = await currentEnrollment(admin, userId);
     if (!enrollment) return [];
     const [pillars, assignments] = await Promise.all([
       admin
@@ -172,16 +165,38 @@ export async function lockedSteps(admin, userId, now = Date.now()) {
   }
 }
 
+/**
+ * A matrícula vigente: a mais recente que não foi desativada. Uma regra só para a assistente
+ * inteira (antes, duas buscas diferentes; com duas matrículas, o maybeSingle falhava calado).
+ */
+export async function currentEnrollment(admin, userId) {
+  const { data, error } = await admin
+    .from("enrollments")
+    .select("id, status, program_id, cohort_id, current_month")
+    .eq("mentee_id", userId)
+    .neq("status", "desativada")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return data ?? null;
+}
+
+/** Data de hoje (AAAA-MM-DD) em Brasília: depois das 21h o UTC já virou o dia. */
+export function todayInBrasilia(now = Date.now()) {
+  return new Date(now).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+}
+
 /** "Marque até": períodos de 1:1 ainda abertos da matrícula ativa. */
 async function openWindows(admin, userId, now) {
-  const { data: enrollment } = await admin
-    .from("enrollments")
-    .select("id")
-    .eq("mentee_id", userId)
-    .eq("status", "ativa")
-    .maybeSingle();
-  if (!enrollment) return { matriculaAtiva: false, prazos: [] };
-  const today = new Date(now).toISOString().slice(0, 10);
+  let enrollment;
+  try {
+    enrollment = await currentEnrollment(admin, userId);
+  } catch {
+    return { matriculaAtiva: false, prazos: [] };
+  }
+  if (!enrollment || enrollment.status !== "ativa") return { matriculaAtiva: false, prazos: [] };
+  const today = todayInBrasilia(now);
   try {
     const { data, error } = await admin
       .from("one_to_one_windows")
@@ -256,8 +271,38 @@ export function assistantInput(facts, turns) {
   ].join("\n");
 }
 
-/** Travas depois do modelo: o que ele disser, estas regras valem. */
-export function enforceRules(out, facts) {
+const plain = (text) =>
+  String(text ?? "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+
+/**
+ * A última mensagem da pessoa é um "sim"? Conferido no código, não pelo modelo: precisa de uma
+ * palavra de acordo e nenhuma negação ("não", "nunca", "melhor outro", "espera").
+ */
+export function saidYes(text) {
+  const t = plain(text);
+  if (!t.trim()) return false;
+  if (
+    /\b(nao|nunca|nem|negativo|espera|aguarda|outro horario|melhor outro|prefiro outro)\b/.test(t)
+  )
+    return false;
+  return /\b(sim|s|pode|podes|ok|okay|isso|confirmo|confirma|confirmado|fechado|beleza|blz|perfeito|claro|certo|bora|combinado|quero|serve|esse mesmo|manda ver|por favor|pfv|top|otimo)\b|👍|✅/.test(
+    t,
+  );
+}
+
+const DONE_WORDS = /\b(marcad|agendad|confirmad|cancelad|remarcad|desmarcad)[oa]s?\b/i;
+const DONE_CLAIM =
+  /\b(foi|esta|ta|ficou|fica|deixei|ja)\s+(\w+\s+)?(marcad|agendad|confirmad|cancelad|remarcad|desmarcad)[oa]s?\b/;
+const AGENDA_INTENTS = ["agenda_marcar", "agenda_remarcar", "agenda_cancelar"];
+
+/**
+ * Travas depois do modelo: o que ele disser, estas regras valem. `lastPersonText` é a última
+ * mensagem da pessoa; sem um "sim" nela, nada fica confirmado.
+ */
+export function enforceRules(out, facts, lastPersonText = "") {
   const result = {
     resposta: String(out?.resposta ?? "")
       .trim()
@@ -278,6 +323,10 @@ export function enforceRules(out, facts) {
   const free = new Set((m?.horariosLivres ?? []).map((h) => Date.parse(h.inicio)));
   const own = new Map((m?.proximos1a1 ?? []).map((r) => [r.reservaId, r]));
   const a = result.acao;
+  if (a.confirmado && !saidYes(lastPersonText)) {
+    result.travas.push("a pessoa não disse sim na última mensagem: não confirma");
+    a.confirmado = false;
+  }
   if (a.tipo !== "nenhuma" && !m) {
     result.travas.push("ação de agenda sem mentorada nos dados");
     a.tipo = "nenhuma";
@@ -300,14 +349,17 @@ export function enforceRules(out, facts) {
     }
   }
   if ((a.tipo === "remarcar" || a.tipo === "cancelar") && !a.reservaId) a.confirmado = false;
-  if (
-    /\bmarcad[oa]\b|\bcancelad[oa]\b|\bremarcad[oa]\b/i.test(result.resposta) &&
-    a.tipo !== "nenhuma"
-  ) {
+  const said = plain(result.resposta);
+  if (a.tipo !== "nenhuma" && a.confirmado && DONE_WORDS.test(said)) {
     result.travas.push("disse que já está feito antes da plataforma confirmar");
-    result.resposta = a.confirmado
-      ? "Perfeito! Vou confirmar na plataforma e já te aviso."
-      : result.resposta;
+    result.resposta = "Perfeito! Vou confirmar na plataforma e já te aviso.";
+  } else if (
+    (a.tipo !== "nenhuma" || AGENDA_INTENTS.includes(result.intencao)) &&
+    DONE_CLAIM.test(said)
+  ) {
+    result.travas.push("disse que a agenda mudou sem a plataforma confirmar: passa para a Ana");
+    result.resposta = HANDOFF_TEXT;
+    result.precisaAna = true;
   }
   if (result.intencao === "passar_ana") result.precisaAna = true;
   if (result.precisaAna) {
@@ -390,5 +442,6 @@ export async function askAssistant(deps, input) {
       fatos: facts,
     };
   }
-  return { ...enforceRules(raw, facts), fatos: facts };
+  const lastPerson = turns.length ? turns[turns.length - 1].texto : "";
+  return { ...enforceRules(raw, facts, lastPerson), fatos: facts };
 }
