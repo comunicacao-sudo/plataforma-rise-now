@@ -74,6 +74,7 @@ const JourneyContentAdmin = deferredView<
   })),
 );
 import { type AssessmentMentorSection } from "@/components/rise-assessment";
+import { MenteeFollowup, StaffPendingQueue } from "@/components/pendencias";
 const AssessmentMentorContent = deferredView<
   import("react").ComponentProps<
     typeof import("@/components/rise-assessment").AssessmentMentorContent
@@ -1899,10 +1900,12 @@ function SpecialtyForm({ onDone }: { onDone: () => void }) {
   );
 }
 
-type MenteeProfileTab = "visao-geral" | "mapeamento" | "testes" | "plano" | "leituras" | "rise90";
+type MenteeProfileTab =
+  "visao-geral" | "pendencias" | "mapeamento" | "testes" | "plano" | "leituras" | "rise90";
 
 const menteeProfileTabs: Array<{ id: MenteeProfileTab; label: string }> = [
   { id: "visao-geral", label: "Visão geral" },
+  { id: "pendencias", label: "Pendências e histórico" },
   { id: "mapeamento", label: "Mapeamento RISE" },
   { id: "testes", label: "Testes realizados" },
   { id: "plano", label: "Plano de desenvolvimento" },
@@ -1986,6 +1989,7 @@ function MenteeProfilePage({
               hideTabs
             />
           ) : null}
+          {tab === "pendencias" ? <MenteeFollowup enrollmentId={enrollment.id} /> : null}
           {tab === "rise90" ? (
             <Rise90StaffContent enrollmentId={enrollment.id} name={enrollment.name} />
           ) : null}
@@ -2702,6 +2706,7 @@ function StaffOverview({ onView }: { onView: (v: StaffView) => void }) {
           <MeetingCard m={upcoming[0]} />
         </section>
       ) : null}
+      <StaffPendingQueue onOpenMentee={(id) => openMentee(id, "pendencias")} />
       {dir?.rise90Stale?.length ? (
         <section
           className="page-width ops-section rise90-stale"
